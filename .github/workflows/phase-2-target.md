@@ -13,7 +13,7 @@ permissions:
   copilot-requests: write
 engine:
   id: copilot
-  model: gpt-5.4
+  model: auto
 safe-outputs:
   create-issue:
 tools:

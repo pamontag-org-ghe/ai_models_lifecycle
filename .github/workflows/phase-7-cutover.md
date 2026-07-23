@@ -19,24 +19,28 @@ tools:
 
 **Goal:** switch 100% of traffic to the candidate model and retire the current one, on the schedule in `config/cutover.yml`, with monitored verification and instant rollback.
 
-## Commands
+## How the agent runs this phase
+Following `lifecycle/config/cutover.yml`, the Copilot agent uses its `az` tool to switch the
+APIM backend to the candidate, verifies with a smoke run of the golden set, and decommissions
+the old deployment once clean.
 ```bash
-az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
-  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+# 1) promote candidate to 100% on the APIM backend (weighted split -> single backend)
+az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
+  --api-id "$APIM_API_ID" --set 'properties.value=@cutover-policy.xml'
 
-# 1) promote candidate to 100% on the APIM backend
-python ops/cutover.py switch --config .github/workflows/lifecycle/config/cutover.yml
+# 2) post-switch smoke run over the golden set (reuses the real eval harness)
+python -m eval.run_parallel_eval --current "$RESPONSE_MODEL_NAME" \
+  --candidate "$RESPONSE_MODEL_NAME" --limit 25 --report reports/cutover-smoke.md
 
-# 2) post-switch smoke run + observation window
-python ops/cutover.py verify --config .github/workflows/lifecycle/config/cutover.yml \
-  --dataset eval/golden_dataset.jsonl
-
-# 3) decommission the old deployment after the grace period (only if verify passed)
-python ops/cutover.py decommission --config .github/workflows/lifecycle/config/cutover.yml
+# 3) decommission the retired deployment after the grace period (only if verify passed)
+az cognitiveservices account deployment delete \
+  --name "$FOUNDRY_ACCOUNT" --resource-group "$RG" --deployment-name "$ASSISTANT_MODEL_NAME"
 ```
 
 ## Monitoring & rollback
-Azure Monitor / App Insights are watched for `observation_window_min`. If `error_rate` or `p95_latency` breach the thresholds, `ops/cutover.py` repoints APIM back to the retiring backend instantly.
+Azure Monitor / App Insights are watched for `observation_window_min`. If `error_rate` or
+`p95_latency` breach the thresholds, the agent re-applies the previous APIM policy to repoint
+to the retiring backend instantly.
 
 ## Gate 7
 - **pass** if the smoke run + regression gate pass and the observation window is clean → the old model is retired after `grace_period_hours` and the Model Memory row is updated to `retired`.

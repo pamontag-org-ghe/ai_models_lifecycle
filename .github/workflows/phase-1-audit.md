@@ -27,19 +27,25 @@ tools:
 3. Reconcile with the baseline per the `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on conflict).
 4. Query the Foundry model catalog for each model's **retirement date**.
 
-## Commands
+## How the agent runs this phase
+No bespoke scripts are required — the Copilot agent performs the discovery itself using its
+`bash`/`az` tools:
 ```bash
-# OIDC login
-az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
-  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+# OIDC login (Entra ID → DefaultAzureCredential)
+az login --identity 2>/dev/null || az account show
 
-# static discovery fallback (examples)
-grep -rEni "deployment|model=|gpt-|text-embedding|azure_openai" src/ || true
+# static discovery of model usage across the repo (docs first, then code)
+grep -rEni "deployment|model=|gpt-|o[0-9]|text-embedding|azure_openai|AzureOpenAI|Foundry" \
+  --include=*.md --include=*.py --include=*.cs --include=*.ts --include=*.bicep . || true
 
-# refresh retirement dates from the model catalog + update memory
-python eval/inventory.py --memory .github/workflows/lifecycle/memory/ai-models.md \
-  --window-days 120 --out models_flagged.json
+# retirement dates from the Foundry / Azure OpenAI model catalog
+az cognitiveservices model list --location "$AZURE_REGION" \
+  --query "[].{model:model.name, version:model.version, retirement:model.deprecation.inference}" -o table
 ```
+The agent then **writes/updates** `.github/workflows/lifecycle/memory/ai-models.md` per the
+`model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on
+conflict) and emits `models_flagged.json` = `{id, model, version, retirement_date}` for models
+inside the window (default 120 days).
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model resolved.

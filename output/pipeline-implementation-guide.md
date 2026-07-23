@@ -44,10 +44,11 @@ End-to-end guide to implement the pipeline shown in `ai-model-lifecycle-executiv
       skills/ { model-memory, provider-catalog }
 eval/
   golden_dataset.jsonl              # 100–500 versioned cases
-  run_parallel_eval.py              # old vs new evaluation driver
-  inventory.py                      # model discovery + retirement check
-  target.py                         # provider-catalog resolver (phase 2)
-ops/ { rollout.py, cutover.py }     # APIM rollout / cutover drivers
+  run_parallel_eval.py              # old vs new evaluation driver (real, shipped)
+app/
+  generate_documents.py             # repo's golden-set builder (real, shipped)
+# Phases 1/2/6/7 are agent-driven: the Copilot engine performs discovery, canary
+# deploy, APIM rollout & cutover with its az/gh CLI tools — no bespoke scripts needed.
 reports/                            # generated scorecards (committed by the pipeline)
 ```
 

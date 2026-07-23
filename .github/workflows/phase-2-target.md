@@ -29,31 +29,30 @@ tools:
 3. Decide `refactor_required` (endpoint/API/SDK/params/prompt differ from current).
 4. **Deploy the target as a canary** alongside the current model (see below).
 
-## Deploy the candidate as a canary
-> **Capacity tip:** to mitigate quota constraints, deploy the canary in a **separate Azure
-> subscription**. A distinct subscription gets a **fresh set of regional quotas**, improving
-> the chance of successful provisioning of the new Azure OpenAI model.
+## How the agent runs this phase
+No bespoke scripts are required — the Copilot agent resolves the target via the
+`provider-catalog` skill and deploys the canary with its `az` tool.
 
 ```bash
-az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
-  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+# 1) resolve the successor + its contract from the Azure OpenAI / Foundry catalog
+az cognitiveservices model list --location "$AZURE_REGION" -o json
+# The agent writes target.json =>
+#   { model, version, endpoint, sdk, api_version, params, prompt_notes,
+#     refactor_required, target_available }
 
-# deploy the resolved target as a CANARY in the canary subscription (fresh regional quota)
+# 2) deploy the resolved target as a CANARY (fresh regional quota in a separate subscription)
 az account set --subscription "$AZURE_CANARY_SUBSCRIPTION_ID"
-python ops/deploy_canary.py --target target.json \
-  --resource-group "$CANARY_RG" --region "$CANARY_REGION" \
-  --out canary.json   # => { candidate_deployment, endpoint, api_version }
+az cognitiveservices account deployment create \
+  --name "$CANARY_FOUNDRY_ACCOUNT" --resource-group "$CANARY_RG" \
+  --deployment-name "$RESPONSE_MODEL_NAME" \
+  --model-name "$RESPONSE_MODEL_NAME" --model-version "latest" \
+  --model-format OpenAI --sku-capacity 1 --sku-name "GlobalStandard"
+# The agent records canary.json => { candidate_deployment, endpoint, api_version }
 ```
 
-## Commands
-```bash
-python eval/target.py --flagged models_flagged.json \
-  --prefer "${{ inputs.prefer }}" --out target.json
-# target.json => { model, version, endpoint, sdk, api_version, params,
-#                  prompt_notes, refactor_required, target_available }
-```
-
-## Gate 2 — HARD STOP
+> **Capacity tip:** deploying the canary in a **separate Azure subscription** gives a
+> **fresh set of regional quotas**, improving the chance of successful provisioning of the
+> new Azure OpenAI model.
 - **fail (STOP)** if `target_available == false` (the intended replacement is **not yet released** / not GA / not in region). The model is "too new".
   → open issue `Phase 2: target model not yet released — pipeline stopped` and halt.
 - **pass** if a released target is resolved **and** the canary is deployed. Pass `target.json`, `canary.json` (and `refactor_required`) to Phase 3.

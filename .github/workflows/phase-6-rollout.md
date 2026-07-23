@@ -25,19 +25,20 @@ tools:
 ## Stages (from config/rollout.yml)
 `shadow` (mirror 10%) → `pilot` (split 10%) → `gradual` (25/50/75). Each stage must satisfy its `promote_if` guard before advancing.
 
-## Commands
+## How the agent runs this phase
+The Copilot agent reads `lifecycle/config/rollout.yml` and applies the stage's traffic policy
+to Azure API Management with its `az` tool, then watches Azure Monitor for the guard window.
 ```bash
-az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
-  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+# apply the current stage's traffic policy (mirror or weighted split) to the APIM API
+az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
+  --api-id "$APIM_API_ID" --set 'properties.value=@rollout-policy.xml'
 
-# apply the current stage's traffic policy to APIM (mirror or weighted split)
-python ops/rollout.py apply --config .github/workflows/lifecycle/config/rollout.yml \
-  --stage "${{ inputs.stage }}"
-
-# watch Azure Monitor / App Insights for the guard window
-python ops/rollout.py watch --config .github/workflows/lifecycle/config/rollout.yml \
-  --stage "${{ inputs.stage }}" --app-insights "$APPINSIGHTS_ID"
+# query the guard metrics over the observation window
+az monitor app-insights query --app "$APPINSIGHTS_ID" \
+  --analytics-query "requests | summarize p95=percentile(duration,95), errors=countif(success==false) | project p95, errors"
 ```
+If the stage's `promote_if` guard breaches, the agent re-applies the previous (current-backend)
+policy — the `auto_rollback: true` behaviour in `rollout.yml`.
 
 ## Monitoring
 Application Insights / Azure Monitor track error rate, p95 latency, TTFT and token usage for the candidate backend. `auto_rollback: true` reverts to the current backend on breach.

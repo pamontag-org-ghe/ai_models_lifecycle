@@ -27,11 +27,10 @@ edge cases seen in production:
   drafts edge cases from the app's docs/code and proposes expected answers for human review.
 
 ```bash
-# generate a candidate Golden Set from production traces + synthetic cases (Copilot agent)
-python eval/build_golden_set.py \
-  --from-app-insights "$APPINSIGHTS_ID" --days 30 \
-  --synthetic --min-cases 200 \
-  --out eval/golden_dataset.jsonl
+# build the Golden Set using the repository's own dataset builder
+# (this repo ships app/generate_documents.py, which emits eval/golden_dataset.jsonl
+#  with deterministic ground truth; production traces can be added from App Insights).
+python app/generate_documents.py
 ```
 The generated set must be **reviewed and committed** by a human before it gates the pipeline.
 

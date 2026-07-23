@@ -7,10 +7,11 @@ table with mixed units and currencies, plus an embedded rulebook), the agent mus
 strict **JSON** result.
 
 - **Framework:** Microsoft Agent Framework (`agent-framework`, Python).
-- **Baseline model:** **`gpt-4.1-gs`** on Azure AI Foundry (OpenAI v1 Responses API).
+- **Model:** **`gpt-4.1-gs`** on Azure AI Foundry (OpenAI v1 Responses API), configured via
+  `MODEL_NAME` + `MODEL_ENDPOINT`. The app knows only this one model.
 - **Auth:** Entra ID via **`DefaultAzureCredential`** only (API keys disabled).
-- **Migration target:** **`gpt-5.1`** — but migrating this code is the pipeline's
-  **Phase 3 (Compatibility)** job, not this app's. See the note in
+- **Migration target:** **not known to the app** — the pipeline's **Phase 2** discovers the
+  successor and **Phase 3 (Compatibility)** refactors this code for it. See the note in
   [extractor.py](extractor.py).
 
 ## What it extracts
@@ -30,8 +31,8 @@ real computation — an ideal regression test when swapping models.
 ```
 app/
   extraction_models.py   # pydantic output schema (enum-constrained graded fields)
-  config.py              # loads .env, Entra auth, resolves models/endpoint
-  extractor.py           # the MAF agent (baseline gpt-4.1-gs)
+  config.py              # loads .env (MODEL_NAME, MODEL_ENDPOINT), Entra auth
+  extractor.py           # the MAF agent (model gpt-4.1-gs)
   generate_documents.py  # generates 50 dossiers + eval/golden_dataset.jsonl (ground truth)
   run_extraction.py      # CLI to run the agent over docs / golden set
 ../data/documents/       # 50 generated dossiers
@@ -49,7 +50,8 @@ python app/generate_documents.py           # (re)generate dossiers + golden set
 # run the baseline app (gpt-4.1-gs) over the golden set
 python -m app.run_extraction --out out/predictions.jsonl
 
-# parallel evaluation current vs candidate (Phase 5)
-python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate gpt-5.1 \
+# parallel evaluation: current vs the candidate the pipeline resolved (Phase 5)
+# (--candidate is the successor deployment name discovered/deployed by Phase 2)
+python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-target> \
   --report reports/eval-$(date +%F).md
 ```

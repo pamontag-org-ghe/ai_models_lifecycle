@@ -41,12 +41,12 @@ Each KPI is measured with a dedicated Azure service and folded into the report:
 az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
   --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
 
-# 1) run both deployments over the same dataset (quality) — LLM-judge = GPT-5.x
-python eval/run_parallel_eval.py \
-  --dataset eval/golden_dataset.jsonl \
-  --current  "$CURRENT_DEPLOYMENT" \
-  --candidate "$CANDIDATE_DEPLOYMENT" \
-  --kpi .github/workflows/lifecycle/config/kpi.yml \
+# 1) run current ($MODEL_NAME) vs candidate ($TARGET_MODEL, resolved in Phase 2) over the
+#    same golden set (quality) with the GPT-5.x LLM-judge; thresholds in config/kpi.yml
+python -m eval.run_parallel_eval \
+  --golden eval/golden_dataset.jsonl \
+  --current  "$MODEL_NAME" \
+  --candidate "$TARGET_MODEL" \
   --report reports/eval-$(date +%F).md
 
 # 2) Load & Capacity — concurrency simulation via Azure Load Testing

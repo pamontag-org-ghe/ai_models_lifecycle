@@ -23,16 +23,11 @@ def _base_endpoint(url: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     endpoint: str          # base Foundry endpoint (Entra-authenticated)
-    model: str             # deployment this app runs on (gpt-4.1-gs)
-    candidate_model: str   # migration target; used ONLY by the eval harness
-    token_scope: str
+    model: str             # deployment this app runs on (e.g. gpt-4.1-gs)
 
 
 def load_settings() -> Settings:
-    assistant_ep = os.environ.get("ASSISTANT_MODEL_ENDPOINT") or os.environ["RESPONSE_MODEL_ENDPOINT"]
     return Settings(
-        endpoint=_base_endpoint(assistant_ep),
-        model=os.environ.get("ASSISTANT_MODEL_NAME", "gpt-4.1-gs"),
-        candidate_model=os.environ.get("RESPONSE_MODEL_NAME", "gpt-5.1"),
-        token_scope=os.environ.get("AZURE_TOKEN_SCOPE", "https://cognitiveservices.azure.com/.default"),
+        endpoint=_base_endpoint(os.environ["MODEL_ENDPOINT"]),
+        model=os.environ.get("MODEL_NAME", "gpt-4.1-gs"),
     )

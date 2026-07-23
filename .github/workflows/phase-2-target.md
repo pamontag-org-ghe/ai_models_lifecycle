@@ -41,13 +41,14 @@ az cognitiveservices model list --location "$AZURE_REGION" -o json
 #     refactor_required, target_available }
 
 # 2) deploy the resolved target as a CANARY (fresh regional quota in a separate subscription)
+#    $TARGET_MODEL is the successor the agent resolved in step 1 (NOT pre-configured).
 az account set --subscription "$AZURE_CANARY_SUBSCRIPTION_ID"
 az cognitiveservices account deployment create \
   --name "$CANARY_FOUNDRY_ACCOUNT" --resource-group "$CANARY_RG" \
-  --deployment-name "$RESPONSE_MODEL_NAME" \
-  --model-name "$RESPONSE_MODEL_NAME" --model-version "latest" \
+  --deployment-name "$TARGET_MODEL" \
+  --model-name "$TARGET_MODEL" --model-version "latest" \
   --model-format OpenAI --sku-capacity 1 --sku-name "GlobalStandard"
-# The agent records canary.json => { candidate_deployment, endpoint, api_version }
+# The agent records canary.json => { candidate_deployment: $TARGET_MODEL, endpoint, api_version }
 ```
 
 > **Capacity tip:** deploying the canary in a **separate Azure subscription** gives a

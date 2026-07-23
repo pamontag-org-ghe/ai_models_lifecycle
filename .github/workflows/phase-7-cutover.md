@@ -29,12 +29,12 @@ az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
   --api-id "$APIM_API_ID" --set 'properties.value=@cutover-policy.xml'
 
 # 2) post-switch smoke run over the golden set (reuses the real eval harness)
-python -m eval.run_parallel_eval --current "$RESPONSE_MODEL_NAME" \
-  --candidate "$RESPONSE_MODEL_NAME" --limit 25 --report reports/cutover-smoke.md
+python -m eval.run_parallel_eval --current "$TARGET_MODEL" \
+  --candidate "$TARGET_MODEL" --limit 25 --report reports/cutover-smoke.md
 
 # 3) decommission the retired deployment after the grace period (only if verify passed)
 az cognitiveservices account deployment delete \
-  --name "$FOUNDRY_ACCOUNT" --resource-group "$RG" --deployment-name "$ASSISTANT_MODEL_NAME"
+  --name "$FOUNDRY_ACCOUNT" --resource-group "$RG" --deployment-name "$MODEL_NAME"
 ```
 
 ## Monitoring & rollback

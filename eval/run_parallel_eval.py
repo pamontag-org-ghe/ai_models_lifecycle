@@ -160,7 +160,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Parallel current-vs-candidate evaluation.")
     ap.add_argument("--golden", default=str(ROOT / "eval" / "golden_dataset.jsonl"))
     ap.add_argument("--current", default=settings.model)
-    ap.add_argument("--candidate", default=settings.candidate_model)
+    ap.add_argument("--candidate", required=True,
+                    help="target deployment resolved & deployed by the pipeline (Phase 2)")
     ap.add_argument("--report")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--allowed-regressions", type=int, default=0)

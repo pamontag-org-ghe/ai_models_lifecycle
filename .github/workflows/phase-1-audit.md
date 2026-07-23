@@ -3,7 +3,7 @@
 on:
   workflow_dispatch:
 permissions:
-  contents: write            # commit the updated Model Memory
+  contents: read             # writes go through safe-outputs (push-to-pull-request-branch)
   id-token: write
 engine: copilot
 safe-outputs:

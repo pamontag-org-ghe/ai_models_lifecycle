@@ -3,8 +3,7 @@
 on:
   workflow_dispatch:
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read             # writes go through safe-outputs (create-pull-request)
   id-token: write
 engine: copilot
 safe-outputs:
@@ -15,7 +14,7 @@ tools:
   bash: [":*"]
   edit:
   github:
-    allowed: [get_file_contents, create_branch]
+    allowed: [get_file_contents]
 ---
 
 # Phase 3 — Compatibility (Copilot coding agent)

@@ -3,12 +3,14 @@
 on:
   workflow_dispatch:
 permissions:
-  contents: write            # commit the evaluation report
+  contents: read             # the eval report is committed via safe-outputs (create-pull-request)
   id-token: write
 engine: copilot
 safe-outputs:
   create-issue:
   add-comment:
+  create-pull-request:
+    draft: true
 tools:
   bash: [":*"]
 ---

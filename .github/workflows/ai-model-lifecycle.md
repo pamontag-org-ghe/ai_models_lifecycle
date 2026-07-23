@@ -16,7 +16,7 @@ permissions:
   copilot-requests: write     # keyless auth for the Copilot engine (no PAT needed)
 engine:
   id: copilot
-  model: claude-sonnet-5
+  model: gpt-5.4
 network: defaults
 safe-outputs:
   create-issue:

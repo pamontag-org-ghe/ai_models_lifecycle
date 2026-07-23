@@ -100,4 +100,4 @@ Ok dobbiamo testare tutta questa strategia. Ecco quello che farò:
 - Voglio creare una applicazione con un workflow agentico (se usi tecnologie MS concentrati su microsoft agent framework, hai la skill installata) che esegua una attività ripetibile di reasoning complicata e che deve calcolare un risultato. Esempio: dati 50 documenti mock (che dovrai generare tu) con contenuti di testo e tabelle non strutturati deve estrarre delle informazioni fondamentali di difficile comprensione e restituire un output in formato .json su cosa ha estratto. Inventa un esempio di contenuto dei documenti mock e quali informazioni deve estrarre.
 - hai un file .env dove hai gli endpoint per un foundry e testare l'applicazione. Il modello di partenza è gpt-4.1 (name: gpt-4.1-gs). Il modello di arrivo dovrai desumerlo dalla pipeline
 - L'autenticazione dovrà essere per forza in defaultazurecredential (entra id authentication). Le api key sono disabilitate.
-- Una volta generato lo script di test devi
+- Una volta generato lo script di test devi fare il commit nel repository e creare il workflow agentico che esegue la strategia definita in ai-model-lifecycle-detailed-v2.png

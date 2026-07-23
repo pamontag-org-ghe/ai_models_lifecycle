@@ -1,8 +1,6 @@
 ---
 # 00 — Orchestrator: scheduled entry point that runs the 7 gated phases in order.
 on:
-  schedule:
-    - cron: "0 6 * * 1"      # every Monday 06:00 UTC — regular validation
   workflow_dispatch:
     inputs:
       prefer:

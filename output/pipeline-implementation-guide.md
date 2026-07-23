@@ -6,7 +6,7 @@ End-to-end guide to implement the pipeline shown in `ai-model-lifecycle-executiv
 
 **Gating:** the pipeline runs as **7 gated phases**; each phase ends with a gate that must return `pass` to advance. A `fail` (including the hard-STOP gates 2 and 4) halts the run and opens an issue. **Phases 1–3 use the GitHub Copilot coding agent** for source-code and documentation analysis.
 
-> Ready-to-adapt example workflows and configs for every phase live in [`pipelines/`](pipelines/README.md).
+> Ready-to-run gh-aw workflows and configs for every phase live in [`.github/workflows/`](../.github/workflows/lifecycle/README.md).
 
 ---
 
@@ -34,13 +34,14 @@ End-to-end guide to implement the pipeline shown in `ai-model-lifecycle-executiv
 
 ```
 .github/
-  workflows/*.lock.yml              # compiled output of gh aw compile (committed)
-pipelines/                          # authored gh-aw workflows + configs (see pipelines/README.md)
-  00-orchestrator.md                # scheduled entry point; runs phases 1→7 with gates
-  phase-1-audit.md … phase-7-cutover.md
-  config/ { kpi.yml, rollout.yml, cutover.yml }
-  memory/ai-models.md               # Model Memory (human-editable, auto-updated)
-  skills/ { model-memory, provider-catalog }
+  workflows/
+    ai-model-lifecycle.md           # orchestrator: scheduled entry point; runs phases 1→7 with gates
+    phase-1-audit.md … phase-7-cutover.md
+    *.lock.yml                      # compiled output of gh aw compile (committed)
+    lifecycle/                      # supporting assets (not compiled as workflows)
+      config/ { kpi.yml, rollout.yml, cutover.yml }
+      memory/ai-models.md           # Model Memory (human-editable, auto-updated)
+      skills/ { model-memory, provider-catalog }
 eval/
   golden_dataset.jsonl              # 100–500 versioned cases
   run_parallel_eval.py              # old vs new evaluation driver
@@ -75,9 +76,9 @@ permissions:
 
 Phases 1–3 use the **Copilot coding agent** to analyse project documentation and source code.
 
-**Phase 1 — Audit + Model Memory.** Detect which models the project uses, **reading documentation first and falling back to source code**, and persist the result in a repo-resident **Model Memory** (`pipelines/memory/ai-models.md`) governed by the [`model-memory`](pipelines/skills/model-memory/SKILL.md) skill (human-editable template; `pinned` rows never auto-changed). Cross-check each model against the **Foundry model catalog / retirement schedule**; flag any within the window (default 120 days). **Gate 1:** ≥1 model resolved.
+**Phase 1 — Audit + Model Memory.** Detect which models the project uses, **reading documentation first and falling back to source code**, and persist the result in a repo-resident **Model Memory** (`.github/workflows/lifecycle/memory/ai-models.md`) governed by the [`model-memory`](../.github/workflows/lifecycle/skills/model-memory/SKILL.md) skill (human-editable template; `pinned` rows never auto-changed). Cross-check each model against the **Foundry model catalog / retirement schedule**; flag any within the window (default 120 days). **Gate 1:** ≥1 model resolved.
 
-**Phase 2 — Target model.** Resolve the replacement and its full contract (endpoint, api-version, SDK, parameters, prompt format, quota) via the [`provider-catalog`](pipelines/skills/provider-catalog/SKILL.md) skill; set `refactor_required`. **Gate 2 = hard STOP:** if the target model is **not yet released** (too new / not GA / not in region), halt and open an issue.
+**Phase 2 — Target model.** Resolve the replacement and its full contract (endpoint, api-version, SDK, parameters, prompt format, quota) via the [`provider-catalog`](../.github/workflows/lifecycle/skills/provider-catalog/SKILL.md) skill; set `refactor_required`. **Gate 2 = hard STOP:** if the target model is **not yet released** (too new / not GA / not in region), halt and open an issue.
 
 **Phase 3 — Compatibility.** Compare the code against the new contract. If incompatible, the coding agent **refactors on a dedicated branch**, runs tests, writes a **compatibility report**, and opens a **PR** for review. **Gate 3:** compatible (or PR opened with passing tests).
 
@@ -86,7 +87,7 @@ Phases 1–3 use the **Copilot coding agent** to analyse project documentation a
 ## 5. Phases 4–5 — Golden Set gate & parallel evaluation
 
 ### Phase 4 — Golden Set (hard STOP gate)
-A regression baseline is mandatory. **Gate 4 = hard STOP** if `eval/golden_dataset.jsonl` **or** `pipelines/config/kpi.yml` is missing (or the set is below the minimum size). Maintain a **static** `golden_dataset.jsonl` of 100–500 historical `[input, context, expected_output]` triples covering **all real production edge cases**, versioned in Git for reproducibility.
+A regression baseline is mandatory. **Gate 4 = hard STOP** if `eval/golden_dataset.jsonl` **or** `.github/workflows/lifecycle/config/kpi.yml` is missing (or the set is below the minimum size). Maintain a **static** `golden_dataset.jsonl` of 100–500 historical `[input, context, expected_output]` triples covering **all real production edge cases**, versioned in Git for reproducibility.
 
 ### Phase 5 — Parallel A/B (offline) evaluation
 Send the **same** dataset to both the **retiring** and **candidate** deployments, score both, diff per-metric, and commit a Markdown report (`reports/eval-<date>.md`). **Gate 5** fails on any regression beyond the tolerances in `config/kpi.yml`, and requires human approval.
@@ -196,14 +197,14 @@ engine: copilot
 
 Key `gh-aw` properties leveraged: read-only by default, **`safe-outputs`** for governed writes (issues/PRs), `cron` scheduling, OIDC to Azure, and MCP tools for Azure/GitHub access.
 
-The orchestrator ([`pipelines/00-orchestrator.md`](pipelines/00-orchestrator.md)) runs the 7 phases in order and enforces the gates; each phase also exists as a standalone workflow ([`pipelines/phase-1-audit.md`](pipelines/phase-1-audit.md) … [`phase-7-cutover.md`](pipelines/phase-7-cutover.md)) so it can be run on demand. Rollout and cutover parameters (traffic %, durations, schedule, rollback) are configured in [`pipelines/config/rollout.yml`](pipelines/config/rollout.yml) and [`pipelines/config/cutover.yml`](pipelines/config/cutover.yml).
+The orchestrator ([`.github/workflows/ai-model-lifecycle.md`](../.github/workflows/ai-model-lifecycle.md)) runs the 7 phases in order and enforces the gates; each phase also exists as a standalone workflow ([`phase-1-audit.md`](../.github/workflows/phase-1-audit.md) … [`phase-7-cutover.md`](../.github/workflows/phase-7-cutover.md)) so it can be run on demand. Rollout and cutover parameters (traffic %, durations, schedule, rollback) are configured in [`lifecycle/config/rollout.yml`](../.github/workflows/lifecycle/config/rollout.yml) and [`lifecycle/config/cutover.yml`](../.github/workflows/lifecycle/config/cutover.yml).
 
 ---
 
 ## 12. Rollout checklist
 
 - [ ] Entra OIDC federated credential + Key Vault configured (no secrets in GitHub)
-- [ ] Model Memory (`pipelines/memory/ai-models.md`) initialized from the template
+- [ ] Model Memory (`.github/workflows/lifecycle/memory/ai-models.md`) initialized from the template
 - [ ] `golden_dataset.jsonl` seeded with real production edge cases
 - [ ] Evaluators selected per application type (Section 6); harness chosen (Section 5)
 - [ ] Retirement-detection window set (e.g. 120 days)

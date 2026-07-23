@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Generated at runtime
+out/
+reports/
+predictions*.jsonl
+
+# OS / editor
+.DS_Store
+Thumbs.db

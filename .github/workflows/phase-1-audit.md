@@ -16,6 +16,13 @@ steps:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  - name: Fetch Azure model catalog (retirement dates) into the workspace
+    shell: bash
+    run: |
+      # Runs on the authenticated host runner (not the agent sandbox); the agent
+      # then reads model-catalog.json from the mounted workspace.
+      az cognitiveservices model list --location "${{ vars.AZURE_REGION }}" -o json \
+        > model-catalog.json 2>/dev/null || echo '[]' > model-catalog.json
 network:
   allowed:
     - defaults
@@ -51,12 +58,10 @@ tools:
 4. Query the Foundry model catalog for each model's **retirement date**.
 
 ## How the agent runs this phase
-No bespoke scripts are required — the Copilot agent performs the discovery itself using its
-`bash`/`az` tools:
+The Copilot agent performs the discovery with its `bash` tools. Azure is queried by an
+**authenticated host setup step** (the agent sandbox cannot reuse the host `az` session), which
+writes `model-catalog.json` into the workspace for the agent to read.
 ```bash
-# OIDC login (Entra ID → DefaultAzureCredential)
-az login --identity 2>/dev/null || az account show
-
 # static discovery of model usage in APPLICATION SOURCE only
 # (exclude pipeline/docs/config dirs; match real SDK/client call sites, not dead-end config)
 grep -rEn "deployment_name|responses\.create|chat\.completions\.create|AzureOpenAI|OpenAIResponsesClient|model[[:space:]]*=[[:space:]]*[\"']" \
@@ -64,9 +69,8 @@ grep -rEn "deployment_name|responses\.create|chat\.completions\.create|AzureOpen
   --exclude-dir=.github --exclude-dir=output --exclude-dir=assets --exclude-dir=data \
   --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv . || true
 
-# retirement dates from the Foundry / Azure OpenAI model catalog
-az cognitiveservices model list --location "$AZURE_REGION" \
-  --query "[].{model:model.name, version:model.version, retirement:model.deprecation.inference}" -o table
+# retirement dates: read the pre-fetched catalog (produced by the setup step)
+cat model-catalog.json   # [].model.name / .model.version / .model.deprecation.inference
 ```
 The agent then **writes/updates** `model-lifecycle/memory/ai-models.md` per the
 `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on

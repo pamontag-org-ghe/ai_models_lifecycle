@@ -27,11 +27,11 @@ phases **1–3** use the **GitHub Copilot coding agent** to analyse source code 
       kpi.yml                  # KPI thresholds, GPT-5.x judge & KPI services (gate 5)
       rollout.yml              # rollout stages (%/duration) (phase 6)
       cutover.yml              # cutover schedule & rollback (phase 7)
-    memory/
-      ai-models.md             # Model Memory (human-editable, auto-maintained by Phase 1)
     skills/
       model-memory/SKILL.md    # how to define & maintain Model Memory
       provider-catalog/SKILL.md # how to fetch provider model catalogs
+model-lifecycle/memory/         # Model Memory (written by Phase 1 via PR; outside .github/)
+  ai-models.md                   # Model Memory (template, human-editable)
 ```
 
 ## Gating model

@@ -1,0 +1,44 @@
+# Rollout configuration (Phase 6)
+# Progressive delivery of the candidate model through Azure API Management.
+# The gateway swaps the backend model endpoint/version and mirrors or splits traffic.
+
+apim:
+  resource_group: rg-ai-platform
+  service_name: apim-ai-gateway
+  api_id: ai-inference
+  backend_current: foundry-model-current
+  backend_candidate: foundry-model-candidate
+
+stages:
+  - name: shadow          # mirror traffic; user still gets CURRENT model response
+    mode: mirror
+    traffic_percent: 10
+    duration_hours: 24
+    promote_if:           # must hold to advance to the next stage
+      error_rate_max: 0.01
+      p95_latency_ms_max: 4000
+
+  - name: pilot           # real traffic to candidate for a small cohort
+    mode: split
+    traffic_percent: 10
+    duration_hours: 48
+    promote_if:
+      error_rate_max: 0.01
+      regression_gate: pass   # reuses config/kpi.yml on live samples
+
+  - name: gradual         # ramp candidate share
+    mode: split
+    ramp: [25, 50, 75]
+    step_duration_hours: 24
+    promote_if:
+      error_rate_max: 0.01
+      regression_gate: pass
+
+monitoring:
+  app_insights_resource: appi-ai-platform
+  alert_on:
+    - metric: requests/failed
+      threshold: 0.02
+    - metric: dependencies/duration
+      threshold_p95_ms: 4500
+  auto_rollback: true       # revert to backend_current on breach

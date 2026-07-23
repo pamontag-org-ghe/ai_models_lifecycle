@@ -1,0 +1,71 @@
+---
+# Phase 5 — Evaluate (parallel old vs new)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write            # commit the evaluation report
+  id-token: write
+engine: copilot
+safe-outputs:
+  create-issue:
+  add-comment:
+tools:
+  bash: [":*"]
+---
+
+# Phase 5 — Evaluate
+
+**Goal:** **parallel old vs new → generate dataset → evaluate → commit reports.** Run the
+**current** and **candidate (canary)** models in parallel over the Golden Set, score them with an
+LLM-as-a-judge, capture the operational KPIs, and commit a Markdown report with deltas and any
+regressions.
+
+## Evaluation harness (pluggable)
+Use any of these interchangeably — the pipeline is harness-agnostic:
+**Azure AI Foundry Evaluation SDK · Promptflow · DeepEval · Ragas · OpenAI Evals · LangSmith**.
+The example below uses the Foundry Evaluation SDK. The **LLM judge** is a **GPT-5.x** deployment
+(`config/kpi.yml → judge.deployment_name`).
+
+## KPI measurement services (Microsoft)
+Each KPI is measured with a dedicated Azure service and folded into the report:
+
+| KPI | Measurement | Azure service |
+|-----|-------------|---------------|
+| Latency & Throughput | custom telemetry metrics | **Azure Monitor** |
+| Load & Capacity | load testing, concurrency simulations | **Azure Load Testing** |
+| Output Quality | automated evaluation frameworks (LLM-judge GPT-5.x) | **Azure AI Foundry Evaluations** |
+| Cost per Token | financial analysis | **Azure Cost Management** |
+
+## Commands
+```bash
+az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
+  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+
+# 1) run both deployments over the same dataset (quality) — LLM-judge = GPT-5.x
+python eval/run_parallel_eval.py \
+  --dataset eval/golden_dataset.jsonl \
+  --current  "$CURRENT_DEPLOYMENT" \
+  --candidate "$CANDIDATE_DEPLOYMENT" \
+  --kpi pipelines/config/kpi.yml \
+  --report reports/eval-$(date +%F).md
+
+# 2) Load & Capacity — concurrency simulation via Azure Load Testing
+az load test-run create --test-id model-canary-load \
+  --load-test-resource "$LOAD_TEST_RESOURCE" --description "candidate capacity check"
+
+# 3) Cost per Token — pull candidate spend via Azure Cost Management
+python ops/cost_report.py --scope "$AZURE_CANARY_SUBSCRIPTION_ID" \
+  --deployment "$CANDIDATE_DEPLOYMENT" --append reports/eval-$(date +%F).md
+
+git add reports/eval-*.md && git commit -m "eval: current vs candidate" && git push
+```
+
+Latency/throughput come from **Azure Monitor** custom metrics emitted during the run; the report
+merges quality scores, operational KPIs and cost into one artifact.
+
+## Gate 5
+- **pass** if the regression gate in `config/kpi.yml` passes (`allowed_failures: 0`) **and** the required human approval is recorded.
+- **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking the report; halt.
+
+## Output
+`reports/eval-<date>.md` committed to the repo (accessible to stakeholders).

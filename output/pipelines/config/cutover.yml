@@ -1,0 +1,36 @@
+# Cutover configuration (Phase 7)
+# Final switch to the candidate model and retirement of the current model.
+
+cutover:
+  # scheduled switch (UTC). Leave `manual: true` to require a workflow_dispatch.
+  scheduled_utc: "2026-09-01T02:00:00Z"
+  manual: false
+  change_freeze:
+    start_utc: "2026-09-01T01:30:00Z"
+    end_utc:   "2026-09-01T03:00:00Z"
+
+apim:
+  resource_group: rg-ai-platform
+  service_name: apim-ai-gateway
+  api_id: ai-inference
+  promote: foundry-model-candidate   # becomes 100% backend
+  retire: foundry-model-current      # traffic → 0%, then decommission
+
+verification:
+  # post-switch smoke run of the Golden Set subset before declaring success
+  smoke_sample: 25
+  regression_gate: pass
+  observation_window_min: 60
+
+rollback:
+  enabled: true
+  trigger:
+    error_rate_max: 0.02
+    p95_latency_ms_max: 4500
+  action: repoint_to_retire_backend   # instant revert via APIM
+
+decommission:
+  # only after the observation window passes with no rollback
+  delete_current_deployment: true
+  grace_period_hours: 72
+  notify: [ai-platform-owners, app-team]

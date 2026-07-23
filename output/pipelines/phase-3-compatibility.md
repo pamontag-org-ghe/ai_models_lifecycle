@@ -1,0 +1,45 @@
+---
+# Phase 3 — Compatibility
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+engine: copilot
+safe-outputs:
+  create-pull-request:
+    draft: true
+  create-issue:
+tools:
+  bash: [":*"]
+  edit:
+  github:
+    allowed: [get_file_contents, create_branch]
+---
+
+# Phase 3 — Compatibility (Copilot coding agent)
+
+**Goal:** determine whether swapping to `target.json` is compatible with the existing code; if not, refactor the API calls on a branch and open a PR with a compatibility report.
+
+## Coding-agent analysis
+1. Read the source paths where the current model is used (from Model Memory `where used`).
+2. Compare the current call sites against the target's contract (endpoint, api-version, SDK method, parameter/prompt schema, structured-output mode, tool-calling format).
+3. Produce `reports/compatibility-<date>.md`: what is incompatible and how to resolve it.
+
+## If `refactor_required`
+```bash
+git switch -c chore/migrate-<model>-<version>
+# the coding agent edits client calls, params, prompts, api-version, config
+python -m pytest -q            # run the project's tests
+```
+- Update code + docs; regenerate the compatibility report.
+- Open a **draft pull request** for human review (via safe-outputs).
+
+## Gate 3
+- **pass** if: (a) `refactor_required == false` and code is confirmed compatible, **or**
+  (b) a refactor branch + PR is opened **and** the test suite passes.
+- **fail** if tests fail or the refactor cannot be produced → open issue with the compatibility report attached.
+
+## Output
+`compatibility report` + (optionally) a migration **PR**. Both are committed / linked in the repo (feeds "Reports, branches & PRs").

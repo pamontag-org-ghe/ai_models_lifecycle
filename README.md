@@ -1,0 +1,323 @@
+# AI Model Lifecycle — GenAIOps Pipeline
+
+An end-to-end **GenAIOps pipeline** that manages the *retirement lifecycle* of the LLMs an
+application depends on. It detects which AI models a project uses, discovers when they approach
+**retirement**, resolves and deploys a replacement, migrates the code, **evaluates the old vs.
+new model in parallel** against a golden dataset, and rolls the new model out to production with
+monitoring — all orchestrated by **GitHub Agentic Workflows** on **GitHub Actions**, using only
+**Microsoft + GitHub** technologies.
+
+> Problem it solves: LLMs have a *support/retirement window*. If you don't plan the migration
+> from day 1, a model deprecation becomes an emergency. This pipeline makes the migration
+> **continuous, gated and automated**.
+
+---
+
+## Table of contents
+
+1. [Architecture & diagrams](#1-architecture--diagrams)
+2. [The 7-phase gated strategy](#2-the-7-phase-gated-strategy)
+3. [How it runs (gh-aw + Copilot engine)](#3-how-it-runs-gh-aw--copilot-engine)
+4. [Evaluation strategy & KPIs](#4-evaluation-strategy--kpis)
+5. [The demo application under test](#5-the-demo-application-under-test)
+6. [Repository layout](#6-repository-layout)
+7. [Azure configuration (required)](#7-azure-configuration-required)
+8. [GitHub configuration (required)](#8-github-configuration-required)
+9. [Running the pipeline](#9-running-the-pipeline)
+10. [Local development](#10-local-development)
+11. [Troubleshooting](#11-troubleshooting)
+
+---
+
+## 1. Architecture & diagrams
+
+Two slide-ready diagrams live in [`output/`](output/):
+
+| Diagram | File | Purpose |
+|---------|------|---------|
+| Executive summary | [`output/ai-model-lifecycle-executive.png`](output/ai-model-lifecycle-executive.png) | 4-block high-level story for stakeholders |
+| Detailed (v2) | [`output/ai-model-lifecycle-detailed-v2.png`](output/ai-model-lifecycle-detailed-v2.png) | Full 7-phase flow, gates, KPIs, technologies |
+
+Supporting write-ups:
+- [`output/pipeline-flow-slide-notes.md`](output/pipeline-flow-slide-notes.md) — one-page slide notes.
+- [`output/pipeline-implementation-guide.md`](output/pipeline-implementation-guide.md) — deeper implementation guide.
+
+**Technologies used (Microsoft + GitHub only):**
+
+| Layer | Technology |
+|-------|------------|
+| Orchestration | **GitHub Agentic Workflows (`gh-aw`)** on **GitHub Actions** |
+| Agent engine | **GitHub Copilot** (coding agent that executes each phase) |
+| AI platform | **Azure AI Foundry** (model deployments + evaluations) |
+| Evaluation | **Azure AI Foundry Evaluation SDK** · Promptflow · DeepEval · Ragas · OpenAI Evals · LangSmith (pluggable) |
+| API gateway | **Azure API Management** (shadow / canary / weighted routing) |
+| Observability | **Azure Monitor** + **Application Insights** |
+| KPIs | Azure Monitor · **Azure Load Testing** · Azure AI Foundry Evaluations · **Azure Cost Management** |
+| Identity | **Microsoft Entra ID** federated credentials (OIDC, keyless) |
+| App framework | **Microsoft Agent Framework** (Python) |
+
+---
+
+## 2. The 7-phase gated strategy
+
+The pipeline runs **1 → 7**; every phase ends in a **gate** (`pass`/`fail`). A `fail` — including
+the hard **STOP** gates — halts the run and opens a GitHub **issue**. Phases **1–3** use the
+**Copilot coding agent** to analyse code and docs.
+
+| # | Phase | What it does | Gate |
+|---|-------|--------------|------|
+| 1 | **Audit** | Detect models *actually used in application code* (not config/docs), maintain the **Model Memory**, look up retirement dates. | ≥1 model resolved from a real call site |
+| 2 | **Target & Deploy** | Resolve the successor from the provider catalog; **deploy it as a canary** (ideally in a *separate subscription* for fresh regional quota). | **STOP** if target not yet released |
+| 3 | **Compatibility** | Copilot agent refactors the code to the new model's contract on a **branch + PR**; runs tests; writes a compatibility report. | compatible, or PR opened with passing tests |
+| 4 | **Golden set** | Ensure (or **build**) `eval/golden_dataset.jsonl` + KPI config. Dataset = production traces + synthetic cases via Copilot agents. | **STOP** if no golden set / KPI |
+| 5 | **Evaluate** | **Parallel old vs new** over the golden set → generate dataset → evaluate (LLM-judge) → **commit reports**; capture KPIs. | **STOP** if regression beyond tolerance |
+| 6 | **Rollout** | Progressive delivery via APIM: **shadow → pilot → gradual**, monitored in Azure. | each stage's `promote_if` holds |
+| 7 | **Cutover** | Switch 100% to the new model, retire the old one, verify + observation window, instant rollback on breach. | post-switch checks clean |
+
+A model **only reaches production if every gate passes**; otherwise the run stops with an issue
+explaining why (fail-safe by design).
+
+---
+
+## 3. How it runs (gh-aw + Copilot engine)
+
+- Each phase is a **`gh-aw` workflow** (`.github/workflows/*.md`) compiled to a locked GitHub
+  Actions workflow (`*.lock.yml`) with `gh aw compile`.
+- The **orchestrator** ([`.github/workflows/ai-model-lifecycle.md`](.github/workflows/ai-model-lifecycle.md))
+  runs the 7 phases in order; each phase also runs standalone (`workflow_dispatch`).
+- The **agent engine** is GitHub Copilot (`engine.id: copilot`, `model: any`) — it interprets the
+  natural-language phase instructions and performs the work with `bash` / `az` / `gh` tools.
+- **Security model (gh-aw strict mode):** workflows run with `contents: read`; all writes go
+  through **`safe-outputs`** (`create-issue`, `create-pull-request`, `add-comment`). The agent
+  must **not** `git push` directly — gh-aw captures its file changes and opens a PR.
+- The pipeline is **generic**: it knows only *where* files live by convention (the app source it
+  scans, the Model Memory file, `eval/golden_dataset.jsonl`, `lifecycle/config/*.yml`) — never
+  how the application is built.
+
+---
+
+## 4. Evaluation strategy & KPIs
+
+**Phase 5** runs the **current** and **candidate** models in parallel over a static **Golden
+Dataset** of `[input, context, expected answer]` cases covering real edge cases, then grades them
+with an **LLM-as-a-judge** and hard metrics. It surfaces **regressions** (cases the old model got
+right that the new one gets wrong).
+
+KPIs and the Azure service that measures each:
+
+| KPI | Measurement | Azure service |
+|-----|-------------|---------------|
+| Latency & Throughput | custom telemetry metrics | **Azure Monitor** |
+| Load & Capacity | load testing, concurrency simulations | **Azure Load Testing** |
+| Output Quality | automated evaluation frameworks (LLM-judge) | **Azure AI Foundry Evaluations** |
+| Cost per Token | financial analysis | **Azure Cost Management** |
+
+Evaluation classification by application type (choose evaluators accordingly):
+- **Chatbots** — Coherence, Fluency, custom style graders, Risk & Safety (hate/violence/jailbreak).
+- **RAG** — Groundedness / GroundednessPro, Relevance, Retrieval/Document-retrieval quality.
+- **Agents / automation** — ToolCallAccuracy, TaskAdherence, IntentResolution.
+- **Structured output** — deterministic string / JSON-schema graders (regex, schema validity).
+- **Cross-cutting** — latency/TTFT, token consumption/cost, safety over-refusal, localisation.
+
+Thresholds and the regression gate are in
+[`.github/workflows/lifecycle/config/kpi.yml`](.github/workflows/lifecycle/config/kpi.yml).
+
+---
+
+## 5. The demo application under test
+
+A repeatable **hard-reasoning** task used to exercise the pipeline:
+**freight landed-cost extraction**. Given a messy dossier (prose + a line-items table with mixed
+units and currencies, plus an embedded rulebook), the agent must **normalise, compute and
+extract** the landed-cost figures and return strict **JSON**.
+
+- Built with **Microsoft Agent Framework** (Python) — [`app/`](app/).
+- **Model:** `gpt-4.1-gs` (configured via `MODEL_NAME` + `MODEL_ENDPOINT`). The app knows only
+  this one model; the **migration target is discovered by the pipeline** (Phase 2).
+- **Auth:** Entra ID via **`DefaultAzureCredential`** only (API keys disabled).
+- Deliberately carries "gpt-4.1-isms" (`temperature`, `max_tokens`) that a reasoning model
+  rejects — giving **Phase 3** a real migration to perform.
+- **50 mock dossiers** in [`data/documents/`](data/documents/) and a ground-truth golden set in
+  [`eval/golden_dataset.jsonl`](eval/golden_dataset.jsonl) are produced by
+  [`app/generate_documents.py`](app/generate_documents.py). The parallel evaluator is
+  [`eval/run_parallel_eval.py`](eval/run_parallel_eval.py).
+
+See [`app/README.md`](app/README.md) for details.
+
+---
+
+## 6. Repository layout
+
+```
+.github/
+  workflows/
+    ai-model-lifecycle.md        # orchestrator (runs phases 1→7)
+    phase-1-audit.md … phase-7-cutover.md
+    *.lock.yml                   # compiled workflows (gh aw compile)
+    lifecycle/                   # supporting assets (not compiled as workflows)
+      config/{kpi,rollout,cutover}.yml
+      memory/                    # Model Memory (created by Phase 1)
+      skills/{model-memory,provider-catalog}/SKILL.md
+  aw/actions-lock.json           # approved actions pin-list (gh-aw)
+app/                             # Microsoft Agent Framework extractor (gpt-4.1-gs)
+data/documents/                  # 50 generated mock dossiers
+eval/                            # golden_dataset.jsonl + run_parallel_eval.py
+output/                          # diagrams + guides
+.env.example                     # config template (copy to .env for local runs)
+```
+
+---
+
+## 7. Azure configuration (required)
+
+Everything is **keyless** (Entra OIDC). No API keys, no client secrets.
+
+### 7.1 Azure AI Foundry + model deployment
+- An **Azure AI Foundry** resource (this project: account `msfoundryswctl`, RG `RG_AI`).
+- The current model deployed: **`gpt-4.1-gs`** (OpenAI **v1 Responses API**).
+- Endpoint form: `https://<resource>.services.ai.azure.com/openai/v1/responses`.
+
+### 7.2 Entra app registration + federated credentials (OIDC)
+```powershell
+az ad app create --display-name "ai-models-lifecycle-oidc"
+$APP_ID    = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+az ad sp create --id $APP_ID
+$TENANT_ID = az account show --query tenantId -o tsv
+$SUB_ID    = az account show --query id -o tsv
+```
+
+Add a **federated identity credential** whose `subject` matches **exactly** the OIDC subject your
+Actions runs present. On **GitHub Enterprise Cloud with data residency** the subject includes
+numeric org/repo IDs, e.g.:
+
+```
+repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main
+```
+
+```powershell
+@'
+{
+  "name": "gh-main",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main",
+  "audiences": ["api://AzureADTokenExchange"]
+}
+'@ | Set-Content -Encoding utf8 fic-main.json
+az ad app federated-credential create --id $APP_ID --parameters "@fic-main.json"
+Remove-Item fic-main.json
+```
+> Add one credential per subject you use (branches, `pull_request`, environments), **or** create
+> a single *flexible* federated credential with a claims-matching expression. If login fails with
+> **`AADSTS700213`**, the presented subject doesn't match any credential — copy the exact subject
+> from the failing run's log and add it.
+
+### 7.3 RBAC on the Foundry resource
+```powershell
+$FOUNDRY_ID = az cognitiveservices account show -n msfoundryswctl -g RG_AI --query id -o tsv
+# call the models (data plane, scope cognitiveservices.azure.com/.default)
+az role assignment create --assignee $APP_ID --role "Cognitive Services User"        --scope $FOUNDRY_ID
+# catalog reads + canary deployment (management plane)
+az role assignment create --assignee $APP_ID --role "Cognitive Services Contributor" --scope $FOUNDRY_ID
+```
+For the **canary in a separate subscription** (Phase 2), repeat on that subscription's resource.
+
+### 7.4 (Downstream phases) additional Azure resources
+- **Azure API Management** — the AI gateway for rollout/cutover (Phase 6/7).
+- **Application Insights / Azure Monitor** — telemetry for latency, errors, tokens.
+- **Azure Load Testing** — capacity KPI (Phase 5).
+- **Azure Cost Management** — cost-per-token KPI (Phase 5).
+
+---
+
+## 8. GitHub configuration (required)
+
+### 8.1 Repository variables (not secrets — all keyless)
+```powershell
+$REPO = "pamontag-org-ghe/ai_models_lifecycle"
+gh variable set AZURE_CLIENT_ID       -b $APP_ID     -R $REPO
+gh variable set AZURE_TENANT_ID       -b $TENANT_ID  -R $REPO
+gh variable set AZURE_SUBSCRIPTION_ID -b $SUB_ID     -R $REPO
+gh variable set MODEL_ENDPOINT -b "https://msfoundryswctl.services.ai.azure.com/openai/v1/responses" -R $REPO
+gh variable set MODEL_NAME     -b "gpt-4.1-gs" -R $REPO
+```
+Phase-specific (add when you reach them): `AZURE_CANARY_SUBSCRIPTION_ID`, `AZURE_REGION`,
+`CANARY_FOUNDRY_ACCOUNT`, `CANARY_RG`, `APIM_RG`, `APIM_NAME`, `APIM_API_ID`, `APPINSIGHTS_ID`,
+`LOAD_TEST_RESOURCE`, `FOUNDRY_ACCOUNT`, `RG`.
+
+### 8.2 Copilot engine (keyless)
+- The workflows use `permissions: copilot-requests: write` so the **built-in `GITHUB_TOKEN`**
+  authenticates the Copilot engine — no `COPILOT_GITHUB_TOKEN` PAT needed.
+- The org must have the **Copilot in Actions / agentic** entitlement enabled for the repo.
+- The engine model is set with a **model alias** (`model: any`) so the runner's Copilot catalog
+  picks a supported model (avoids `400 model not supported`).
+
+### 8.3 Azure login available to the agent
+Each workflow injects a pre-agent step:
+```yaml
+steps:
+  - uses: azure/login@v2
+    with:
+      client-id: ${{ vars.AZURE_CLIENT_ID }}
+      tenant-id: ${{ vars.AZURE_TENANT_ID }}
+      subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+```
+and opens the Azure endpoints through the sandbox firewall via `network.allowed`
+(`login.microsoftonline.com`, `management.azure.com`, `<resource>.services.ai.azure.com`, …).
+New actions like `azure/login` must be **approved** into `.github/aw/actions-lock.json`
+(`gh aw compile --approve`).
+
+### 8.4 Compile & publish workflows
+```powershell
+gh extension install github/gh-aw          # first time
+gh aw compile                              # compiles all *.md → *.lock.yml
+git add .github; git commit -m "compile workflows"; git push
+```
+
+---
+
+## 9. Running the pipeline
+
+```powershell
+# whole lifecycle
+gh workflow run "ai-model-lifecycle" -R pamontag-org-ghe/ai_models_lifecycle
+
+# a single phase (smoke test)
+gh workflow run "phase-1-audit" -R pamontag-org-ghe/ai_models_lifecycle
+gh run watch -R pamontag-org-ghe/ai_models_lifecycle
+```
+Outputs appear as **pull requests** (Model Memory, eval reports) and **issues** (gate failures).
+The orchestrator also runs on a **weekly schedule** for continuous validation.
+
+---
+
+## 10. Local development
+
+```powershell
+python -m pip install -r app/requirements.txt
+Copy-Item .env.example .env        # then edit MODEL_ENDPOINT / MODEL_NAME
+az login                           # Entra ID for DefaultAzureCredential
+
+python app/generate_documents.py                       # (re)build dossiers + golden set
+python -m app.run_extraction --out out/predictions.jsonl
+python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-target> `
+  --report reports/eval.md
+```
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| `strict mode: write permission 'contents: write' is not allowed` | gh-aw forbids direct writes | Use `contents: read` + `safe-outputs` |
+| `None of the following secrets are set: COPILOT_GITHUB_TOKEN` | Copilot engine not authenticated | Add `copilot-requests: write` (keyless) or set the PAT secret |
+| `400 The requested model is not supported` | engine model not in the tier/catalog | Use a supported id or the `any` model alias |
+| `model 'auto' is unsupported by this AWF version` | AWF alias not recognised | Use the model-alias format (e.g. `any`, `opus?effort=high`) |
+| `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject | Add a FIC with the exact subject from the run log (§7.2) |
+| Files "committed" in the run but not in the repo | agent ran `git commit` in the sandbox (discarded) | Rely on `create-pull-request` safe-output; don't `git push` manually |
+| Agent `az` says login unavailable | no Azure session in the sandbox | `azure/login` pre-step + Azure hosts in `network.allowed` (§8.3) |
+
+---
+
+*All content is in English. The platform uses exclusively Microsoft + GitHub services; the only
+third-party names appear as interchangeable options in the pluggable evaluation harness.*

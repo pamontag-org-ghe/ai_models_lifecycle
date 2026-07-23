@@ -3,7 +3,7 @@
 on:
   workflow_dispatch:
 permissions:
-  contents: read             # writes go through safe-outputs (push-to-pull-request-branch)
+  contents: read             # persistence goes through safe-outputs (create-pull-request)
   id-token: write
   copilot-requests: write
 engine:
@@ -11,7 +11,8 @@ engine:
   model: any
 safe-outputs:
   create-issue:
-  push-to-pull-request-branch:
+  create-pull-request:
+    draft: true
 tools:
   bash: [":*"]
   github:
@@ -58,9 +59,13 @@ The agent then **writes/updates** `.github/workflows/lifecycle/memory/ai-models.
 conflict) and emits `models_flagged.json` = `{id, model, version, retirement_date}` for models
 inside the window (default 120 days).
 
+> **Persistence:** just edit the files in the workspace — do **not** run `git commit`/`git push`
+> yourself (a sandbox commit is discarded). gh-aw captures your file changes and opens a
+> **pull request** automatically via the `create-pull-request` safe-output.
+
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.
 - **fail** if no model is *used in application code* (docs/config-only mentions do not count) → open issue `Phase 1: no AI model detected`.
 
 ## Output
-`models_flagged.json` → list of `{id, model, version, retirement_date}` inside the retirement window; consumed by Phase 2. Commit the updated `ai-models.md`.
+`models_flagged.json` → list of `{id, model, version, retirement_date}` inside the retirement window; consumed by Phase 2. The updated `ai-models.md` (+ `models_flagged.json`) is delivered as an automatically-opened **pull request** (via `create-pull-request`).

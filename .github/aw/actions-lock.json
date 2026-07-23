@@ -5,6 +5,11 @@
       "version": "v8",
       "sha": "ed597411d8f924073f98dfc5c65a23a2325f34cd"
     },
+    "azure/login@v2": {
+      "repo": "azure/login",
+      "version": "v2",
+      "sha": "a457da9ea143d694b1b9c7c869ebb04ebe844ef5"
+    },
     "github/gh-aw-actions/setup-cli@v0.83.1": {
       "repo": "github/gh-aw-actions/setup-cli",
       "version": "v0.83.1",

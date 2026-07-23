@@ -9,6 +9,20 @@ permissions:
 engine:
   id: copilot
   model: any
+steps:
+  - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
+    uses: azure/login@v2
+    with:
+      client-id: ${{ vars.AZURE_CLIENT_ID }}
+      tenant-id: ${{ vars.AZURE_TENANT_ID }}
+      subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+network:
+  allowed:
+    - defaults
+    - login.microsoftonline.com
+    - login.microsoft.com
+    - management.azure.com
+    - msfoundryswctl.services.ai.azure.com
 safe-outputs:
   create-issue:
   create-pull-request:

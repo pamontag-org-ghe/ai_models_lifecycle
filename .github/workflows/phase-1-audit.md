@@ -24,9 +24,14 @@ tools:
 
 ## Coding-agent analysis
 1. If `.github/workflows/lifecycle/memory/ai-models.md` exists, load it as the baseline.
-2. Detect current usage:
-   - Read project **documentation** first (`README*`, `docs/**`, ADRs). If it names the models, extract them.
-   - Otherwise scan **source code** for model usage (client constructors, deployment names, config, IaC).
+2. Detect current usage **from application source code** (not configuration or docs alone):
+   - Read project **documentation** first (`README*`, `docs/**`, ADRs) for declared models.
+   - Then confirm each model is **actually invoked in code** — passed to an SDK/client call
+     (e.g. `AzureOpenAIResponsesClient(deployment_name=...)`, `responses.create(model=...)`,
+     `chat.completions.create(model=...)`). A model that appears only in a `.env`, a workflow
+     file, a diagram or prose is a **dead-end reference** and must NOT be flagged.
+   - **Exclude** non-application folders from the scan: `.github/`, `output/`, `assets/`,
+     `data/`, `.git/`, `node_modules/`, `.venv/`.
 3. Reconcile with the baseline per the `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on conflict).
 4. Query the Foundry model catalog for each model's **retirement date**.
 
@@ -37,9 +42,12 @@ No bespoke scripts are required — the Copilot agent performs the discovery its
 # OIDC login (Entra ID → DefaultAzureCredential)
 az login --identity 2>/dev/null || az account show
 
-# static discovery of model usage across the repo (docs first, then code)
-grep -rEni "deployment|model=|gpt-|o[0-9]|text-embedding|azure_openai|AzureOpenAI|Foundry" \
-  --include=*.md --include=*.py --include=*.cs --include=*.ts --include=*.bicep . || true
+# static discovery of model usage in APPLICATION SOURCE only
+# (exclude pipeline/docs/config dirs; match real SDK/client call sites, not dead-end config)
+grep -rEn "deployment_name|responses\.create|chat\.completions\.create|AzureOpenAI|OpenAIResponsesClient|model[[:space:]]*=[[:space:]]*[\"']" \
+  --include=*.py --include=*.cs --include=*.ts --include=*.js --include=*.java \
+  --exclude-dir=.github --exclude-dir=output --exclude-dir=assets --exclude-dir=data \
+  --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv . || true
 
 # retirement dates from the Foundry / Azure OpenAI model catalog
 az cognitiveservices model list --location "$AZURE_REGION" \
@@ -51,8 +59,8 @@ conflict) and emits `models_flagged.json` = `{id, model, version, retirement_dat
 inside the window (default 120 days).
 
 ## Gate 1
-- **pass** if the Model Memory is present/updated **and** ≥1 model resolved.
-- **fail** if no model can be determined from docs or code → open issue `Phase 1: no AI model detected`.
+- **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.
+- **fail** if no model is *used in application code* (docs/config-only mentions do not count) → open issue `Phase 1: no AI model detected`.
 
 ## Output
 `models_flagged.json` → list of `{id, model, version, retirement_date}` inside the retirement window; consumed by Phase 2. Commit the updated `ai-models.md`.

@@ -38,7 +38,7 @@ tools:
 **Goal:** know exactly which AI models the project uses and flag any nearing retirement. Maintain the **Model Memory** file.
 
 ## Coding-agent analysis
-1. If `.github/workflows/lifecycle/memory/ai-models.md` exists, load it as the baseline.
+1. If `model-lifecycle/memory/ai-models.md` exists, load it as the baseline.
 2. Detect current usage **from application source code** (not configuration or docs alone):
    - Read project **documentation** first (`README*`, `docs/**`, ADRs) for declared models.
    - Then confirm each model is **actually invoked in code** — passed to an SDK/client call
@@ -68,7 +68,7 @@ grep -rEn "deployment_name|responses\.create|chat\.completions\.create|AzureOpen
 az cognitiveservices model list --location "$AZURE_REGION" \
   --query "[].{model:model.name, version:model.version, retirement:model.deprecation.inference}" -o table
 ```
-The agent then **writes/updates** `.github/workflows/lifecycle/memory/ai-models.md` per the
+The agent then **writes/updates** `model-lifecycle/memory/ai-models.md` per the
 `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on
 conflict) and emits `models_flagged.json` = `{id, model, version, retirement_date}` for models
 inside the window (default 120 days).

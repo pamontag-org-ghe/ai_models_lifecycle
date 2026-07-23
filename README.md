@@ -156,9 +156,9 @@ See [`app/README.md`](app/README.md) for details.
     *.lock.yml                   # compiled workflows (gh aw compile)
     lifecycle/                   # supporting assets (not compiled as workflows)
       config/{kpi,rollout,cutover}.yml
-      memory/                    # Model Memory (created by Phase 1)
       skills/{model-memory,provider-catalog}/SKILL.md
   aw/actions-lock.json           # approved actions pin-list (gh-aw)
+model-lifecycle/memory/          # Model Memory (written by Phase 1 via PR; outside .github/)
 app/                             # Microsoft Agent Framework extractor (gpt-4.1-gs)
 data/documents/                  # 50 generated mock dossiers
 eval/                            # golden_dataset.jsonl + run_parallel_eval.py

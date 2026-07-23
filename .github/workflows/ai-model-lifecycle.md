@@ -53,7 +53,7 @@ You coordinate the model-lifecycle pipeline. Run the phases **in order** and hon
 6. Always leave an audit trail: add a comment summarising each phase's outcome.
 
 ## Steps
-- **Phase 1 – Audit:** run `.github/workflows/phase-1-audit.md` logic; produce/refresh `.github/workflows/lifecycle/memory/ai-models.md`; emit `models_flagged`. Gate 1: at least one model resolved.
+- **Phase 1 – Audit:** run `.github/workflows/phase-1-audit.md` logic; produce/refresh `model-lifecycle/memory/ai-models.md`; emit `models_flagged`. Gate 1: at least one model resolved.
 - **Phase 2 – Target & Deploy:** resolve replacement via the `provider-catalog` skill and **deploy the target as a canary** (prefer a separate Azure subscription for fresh regional quota). Gate 2 (**STOP**): `target_available` must be true.
 - **Phase 3 – Compatibility:** analyse code; if `refactor_required`, open a branch + PR with the refactor and a compatibility report. Gate 3: compat report generated and PR opened (or "no change needed").
 - **Phase 4 – Golden set:** verify (or **build** — synthetic + production traces, or via the Copilot agent) `eval/golden_dataset.jsonl` + `config/kpi.yml`. Gate 4 (**STOP**): both present.

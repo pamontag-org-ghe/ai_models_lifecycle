@@ -9,7 +9,7 @@ description: Define and maintain the repository "Model Memory" — a human-edita
 Give the pipeline a durable, reviewable record of the AI models a repository uses, so Phase 1 does not have to re-derive everything from scratch on each run and so humans can correct or pin entries.
 
 ## Where it lives
-`.github/workflows/lifecycle/memory/ai-models.md`. One file per repository.
+`model-lifecycle/memory/ai-models.md`. One file per repository.
 
 ## Template rules
 The file MUST contain a `## Models in use` table with these columns:

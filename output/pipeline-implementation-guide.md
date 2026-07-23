@@ -77,7 +77,7 @@ permissions:
 
 Phases 1–3 use the **Copilot coding agent** to analyse project documentation and source code.
 
-**Phase 1 — Audit + Model Memory.** Detect which models the project uses, **reading documentation first and falling back to source code**, and persist the result in a repo-resident **Model Memory** (`.github/workflows/lifecycle/memory/ai-models.md`) governed by the [`model-memory`](../.github/workflows/lifecycle/skills/model-memory/SKILL.md) skill (human-editable template; `pinned` rows never auto-changed). Cross-check each model against the **Foundry model catalog / retirement schedule**; flag any within the window (default 120 days). **Gate 1:** ≥1 model resolved.
+**Phase 1 — Audit + Model Memory.** Detect which models the project uses, **reading documentation first and falling back to source code**, and persist the result in a repo-resident **Model Memory** (`model-lifecycle/memory/ai-models.md`) governed by the [`model-memory`](../.github/workflows/lifecycle/skills/model-memory/SKILL.md) skill (human-editable template; `pinned` rows never auto-changed). Cross-check each model against the **Foundry model catalog / retirement schedule**; flag any within the window (default 120 days). **Gate 1:** ≥1 model resolved.
 
 **Phase 2 — Target model.** Resolve the replacement and its full contract (endpoint, api-version, SDK, parameters, prompt format, quota) via the [`provider-catalog`](../.github/workflows/lifecycle/skills/provider-catalog/SKILL.md) skill; set `refactor_required`. **Gate 2 = hard STOP:** if the target model is **not yet released** (too new / not GA / not in region), halt and open an issue.
 
@@ -205,7 +205,7 @@ The orchestrator ([`.github/workflows/ai-model-lifecycle.md`](../.github/workflo
 ## 12. Rollout checklist
 
 - [ ] Entra OIDC federated credential + Key Vault configured (no secrets in GitHub)
-- [ ] Model Memory (`.github/workflows/lifecycle/memory/ai-models.md`) initialized from the template
+- [ ] Model Memory (`model-lifecycle/memory/ai-models.md`) initialized from the template
 - [ ] `golden_dataset.jsonl` seeded with real production edge cases
 - [ ] Evaluators selected per application type (Section 6); harness chosen (Section 5)
 - [ ] Retirement-detection window set (e.g. 120 days)

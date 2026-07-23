@@ -5,6 +5,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  copilot-requests: write
 engine: copilot
 safe-outputs:
   create-issue:

@@ -5,6 +5,7 @@ on:
 permissions:
   contents: read             # writes go through safe-outputs (create-pull-request)
   id-token: write
+  copilot-requests: write
 engine: copilot
 safe-outputs:
   create-pull-request:

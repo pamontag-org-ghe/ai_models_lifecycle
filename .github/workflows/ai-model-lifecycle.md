@@ -13,6 +13,7 @@ on:
 permissions:
   contents: read
   id-token: write             # OIDC federation to Azure
+  copilot-requests: write     # keyless auth for the Copilot engine (no PAT needed)
 engine: copilot
 network: defaults
 safe-outputs:

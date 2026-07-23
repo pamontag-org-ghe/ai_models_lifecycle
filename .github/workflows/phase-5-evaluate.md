@@ -6,7 +6,9 @@ permissions:
   contents: read             # the eval report is committed via safe-outputs (create-pull-request)
   id-token: write
   copilot-requests: write
-engine: copilot
+engine:
+  id: copilot
+  model: claude-sonnet-5
 safe-outputs:
   create-issue:
   add-comment:

@@ -6,7 +6,9 @@ permissions:
   contents: read
   id-token: write
   copilot-requests: write
-engine: copilot
+engine:
+  id: copilot
+  model: claude-sonnet-5
 safe-outputs:
   create-issue:
 tools:

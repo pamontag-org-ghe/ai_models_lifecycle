@@ -16,7 +16,7 @@ permissions:
   copilot-requests: write     # keyless auth for the Copilot engine (no PAT needed)
 engine:
   id: copilot
-  model: opus?effort=high
+  model: any
 network: defaults
 safe-outputs:
   create-issue:

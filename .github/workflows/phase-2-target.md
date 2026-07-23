@@ -13,7 +13,7 @@ permissions:
   copilot-requests: write
 engine:
   id: copilot
-  model: opus?effort=high
+  model: any
 safe-outputs:
   create-issue:
 tools:

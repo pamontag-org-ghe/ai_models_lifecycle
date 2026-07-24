@@ -137,6 +137,44 @@ flowchart LR
   C -- reject --> A
 ```
 
+### Working on a dedicated pipeline branch (e.g. `audit`)
+
+You are **not tied to `main`**. You can make a dedicated branch (e.g. `audit`) the pipeline's
+working line — every phase then reads from and opens PRs against that branch instead of `main`.
+
+**How it works:** for a `workflow_dispatch`, gh-aw bases each `create-pull-request` on the ref you
+dispatched from (`github.ref_name`). So dispatching a phase from `audit` produces a PR **targeting
+`audit`**; you merge phase PRs into `audit`, and the Model Memory + all artifacts live on `audit`.
+
+**Setup:**
+
+1. Create the branch from `main` so it already contains the compiled `.lock.yml` workflows:
+   ```powershell
+   git switch -c audit main
+   git push -u origin audit
+   ```
+2. **Dispatch every phase (and the coordinator) with `--ref audit`:**
+   ```powershell
+   gh workflow run "phase-1-audit" --ref audit
+   # review & merge the PR into audit, then:
+   gh workflow run "phase-2-target" --ref audit -f prefer=microsoft_recommended
+   ```
+3. Merge each phase PR into **`audit`** (not `main`) — that merge is the approval gate, exactly as
+   before, just on the `audit` line.
+4. **Add an OIDC federated credential for the branch.** The presented subject changes with the
+   branch, e.g. `repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/audit`.
+   Add a matching federated credential (or a single **flexible** credential covering all branches),
+   otherwise Azure login fails with `AADSTS700213`.
+
+**Notes:**
+- Keep the compiled `.lock.yml` files present on `audit` (branching from `main` ensures this). If
+  you edit a workflow, recompile and commit the `.lock.yml` **on `audit`**.
+- Optional: to pin the PR base regardless of the dispatch ref, set `base-branch: audit` under each
+  phase's `create-pull-request:` in the workflow frontmatter. The default (dispatch ref) already
+  does the right thing.
+- When the whole lifecycle is validated on `audit`, merge `audit` → `main` (or open a final PR) to
+  promote it in one go.
+
 ---
 
 ## 4. Evaluation strategy & KPIs

@@ -311,10 +311,13 @@ Remove-Item fic-main.json
 
 Instead of one credential per branch, use a single **flexible federated identity credential**
 (claims-matching). Entra does **not** allow standard (subject-based) and flexible credentials to
-coexist on the same app, so remove the subject-based ones first, then create the flexible one:
+coexist on the same app, so remove the subject-based ones first. Note: the Azure CLI
+`federated-credential create` still **requires `subject`**, so the flexible credential is created
+through **Microsoft Graph** (`az rest`):
 
 ```powershell
 $APP_ID  = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+$OBJ_ID  = az ad app show --id $APP_ID --query id -o tsv          # object id (not appId)
 $ORG     = "pamontag-org-ghe"; $REPO = "ai_models_lifecycle"
 
 # fetch the org/repo database IDs from the GitHub API (no failed run needed)
@@ -326,18 +329,20 @@ az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEac
   az ad app federated-credential delete --id $APP_ID --federated-credential-id $_
 }
 
-# 2) create ONE flexible credential that matches EVERY branch
-$expr = "claims['sub'] matches 'repo:$ORG@$ORG_ID/$REPO@$REPO_ID:ref:refs/heads/*'"
-@"
-{
-  ""name"": ""gh-all-branches"",
-  ""issuer"": ""https://token.actions.githubusercontent.com"",
-  ""audiences"": [""api://AzureADTokenExchange""],
-  ""claimsMatchingExpression"": { ""value"": ""$expr"", ""languageVersion"": 1 }
-}
-"@ | Set-Content -Encoding utf8 fic-flex.json
+# 2) create ONE flexible credential (matches EVERY branch) via Microsoft Graph
+@{
+  name = "gh-all-branches"
+  issuer = "https://token.actions.githubusercontent.com"
+  audiences = @("api://AzureADTokenExchange")
+  claimsMatchingExpression = @{
+    value = "claims['sub'] matches 'repo:$ORG@$ORG_ID/$REPO@$REPO_ID:ref:refs/heads/*'"
+    languageVersion = 1
+  }
+} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 fic-flex.json
 
-az ad app federated-credential create --id $APP_ID --parameters "@fic-flex.json"
+az rest --method POST `
+  --url "https://graph.microsoft.com/v1.0/applications/$OBJ_ID/federatedIdentityCredentials" `
+  --headers "Content-Type=application/json" --body "@fic-flex.json"
 Remove-Item fic-flex.json
 ```
 

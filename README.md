@@ -255,7 +255,7 @@ output/                          # diagrams + guides
 Everything is **keyless** (Entra OIDC). No API keys, no client secrets.
 
 ### 7.1 Azure AI Foundry + model deployment
-- An **Azure AI Foundry** resource (this project: account `msfoundryswctl`, RG `RG_AI`).
+- An **Azure AI Foundry** resource (referenced below as `<foundry-account>` in resource group `<resource-group>`).
 - The current model deployed: **`gpt-4.1-gs`** (OpenAI **v1 Responses API**).
 - Endpoint form: `https://<resource>.services.ai.azure.com/openai/v1/responses`.
 
@@ -355,16 +355,36 @@ Remove-Item fic-flex.json
   extra expressions joined with `||`.
 - `languageVersion` must be `1`; a recent Azure CLI is required. Verify with
   `az ad app federated-credential list --id $APP_ID -o table`.
+- **Flexible FICs are in preview** (Graph/Portal only) and can take a few minutes to propagate. If
+  a run fails with **`AADSTS7002131` ("no federated identity credential expression matched")**,
+  confirm the credential exists and the expression is right
+  (`az rest --method GET --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials"`),
+  wait a couple of minutes, or fall back to **one standard subject credential per branch** — the
+  most reliable option: reuse the §7.2 block, changing only the trailing `:ref:refs/heads/<branch>`.
 
 ### 7.3 RBAC on the Foundry resource
 ```powershell
-$FOUNDRY_ID = az cognitiveservices account show -n msfoundryswctl -g RG_AI --query id -o tsv
+$FOUNDRY = "<foundry-account>"; $RG = "<resource-group>"
+$FOUNDRY_ID = az cognitiveservices account show -n $FOUNDRY -g $RG --query id -o tsv
 # call the models (data plane, scope cognitiveservices.azure.com/.default)
 az role assignment create --assignee $APP_ID --role "Cognitive Services User"        --scope $FOUNDRY_ID
-# catalog reads + canary deployment (management plane)
+# catalog reads + deployment management (management plane)
 az role assignment create --assignee $APP_ID --role "Cognitive Services Contributor" --scope $FOUNDRY_ID
 ```
-For the **canary in a separate subscription** (Phase 2), repeat on that subscription's resource.
+
+**Canary provisioning permissions (Phase 2).** Phase 2 may **create** a new Foundry account and a
+model deployment in the **canary subscription**. A resource that doesn't exist yet can't be scoped
+to — so grant the app permission at a **parent** scope, and register the resource provider:
+```powershell
+az account set --subscription "<canary-sub-id>"
+az provider register --namespace Microsoft.CognitiveServices
+# Contributor at the canary RG (create the RG first) is enough to create the account + deployment:
+az role assignment create --assignee $APP_ID --role "Cognitive Services Contributor" `
+  --scope "/subscriptions/<canary-sub-id>/resourceGroups/<canary-rg>"
+# ...or grant "Contributor" at the subscription scope if Phase 2 must also create the resource group.
+```
+> Without a role at the RG/subscription scope the canary **create** will fail with
+> `AuthorizationFailed`. Assigning a role only on the (not-yet-existing) account is not possible.
 
 ### 7.4 (Downstream phases) additional Azure resources
 - **Azure API Management** — the AI gateway for rollout/cutover (Phase 6/7).
@@ -382,7 +402,7 @@ $REPO = "pamontag-org-ghe/ai_models_lifecycle"
 gh variable set AZURE_CLIENT_ID       -b $APP_ID     -R $REPO
 gh variable set AZURE_TENANT_ID       -b $TENANT_ID  -R $REPO
 gh variable set AZURE_SUBSCRIPTION_ID -b $SUB_ID     -R $REPO
-gh variable set MODEL_ENDPOINT -b "https://msfoundryswctl.services.ai.azure.com/openai/v1/responses" -R $REPO
+gh variable set MODEL_ENDPOINT -b "https://<foundry-account>.services.ai.azure.com/openai/v1/responses" -R $REPO
 gh variable set MODEL_NAME     -b "gpt-4.1-gs" -R $REPO
 ```
 Phase-specific (add when you reach them): `AZURE_CANARY_SUBSCRIPTION_ID`, `AZURE_REGION`,

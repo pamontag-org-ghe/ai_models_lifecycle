@@ -95,6 +95,8 @@ merges quality scores, operational KPIs and cost into one artifact.
 report file(s) under `reports/`, you **MUST** invoke the **`create-pull-request` safe-output** to
 persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is
 saved. Do **not** run `git commit`/`git push` yourself (a sandbox commit is discarded).
-Set the PR **base** to the branch this workflow is running on — read it with
-`git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value as
-the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `main`.
+Set the PR **base** to the branch this workflow was **dispatched from** — the value of the
+`GITHUB_REF_NAME` env var (e.g. `audit` or `main`); pass it as the `base` (allowed: `audit`,
+`main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD` — if you created a feature branch for
+your edits, `HEAD` is that branch and base == head makes the PR fail (*"No commits were found"*).
+If `GITHUB_REF_NAME` is empty, fall back to `main`.

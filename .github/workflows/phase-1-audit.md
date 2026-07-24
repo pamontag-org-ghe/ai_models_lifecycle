@@ -90,10 +90,12 @@ file is needed**. (A run-local `models_flagged.json` summary may be written for 
 > if the memory looks already up to date, still emit the `create-pull-request` output so the run
 > produces a reviewable artifact.
 >
-> **PR base branch:** set the pull request **base** to the branch this workflow is running on —
-> read it with `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` environment variable)
-> and pass that exact value as the `base` of the `create-pull-request` output (allowed: `audit`,
-> `main`). If it cannot be determined, fall back to `main`.
+> **PR base branch:** set the pull request **base** to the branch this workflow was **dispatched
+> from** — this is the value of the `GITHUB_REF_NAME` environment variable (e.g. `audit` or
+> `main`). Pass that exact value as the `base` of the `create-pull-request` output (allowed:
+> `audit`, `main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD`: if you created a feature
+> branch for your edits, `HEAD` points to *that* branch, and using it as `base` makes base == head
+> (the PR fails with *"No commits were found"*). If `GITHUB_REF_NAME` is empty, fall back to `main`.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

@@ -62,9 +62,11 @@ python -m pytest -q            # run the project's tests
   **draft pull request** for human review. Editing files alone does **not** open a PR — the run
   reports `noop` and nothing is saved. Do **not** run `git commit`/`git push` yourself (a sandbox
   commit is discarded); the `git switch -c` above is only to organise your edits.
-  Set the PR **base** to the branch this workflow is running on — read it with
-  `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value
-  as the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `main`.
+  Set the PR **base** to the branch this workflow was **dispatched from** — the value of the
+  `GITHUB_REF_NAME` env var (e.g. `audit` or `main`); pass it as the `base` (allowed: `audit`,
+  `main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD` — you create a feature branch for the
+  refactor, so `HEAD` is that branch and base == head makes the PR fail (*"No commits were found"*).
+  If `GITHUB_REF_NAME` is empty, fall back to `main`.
 
 ## Gate 3
 - **pass** if: (a) `refactor_required == false` and code is confirmed compatible, **or**

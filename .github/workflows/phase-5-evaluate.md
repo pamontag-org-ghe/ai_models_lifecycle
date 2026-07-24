@@ -28,6 +28,7 @@ safe-outputs:
   add-comment:
   create-pull-request:
     draft: true
+    base-branch: audit   # integration branch the pipeline runs on
 tools:
   bash: [":*"]
 ---

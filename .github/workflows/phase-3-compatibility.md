@@ -26,6 +26,7 @@ network:
 safe-outputs:
   create-pull-request:
     draft: true
+    base-branch: audit   # integration branch the pipeline runs on
   create-issue:
 tools:
   bash: [":*"]

@@ -41,6 +41,7 @@ network:
     - login.microsoft.com
     - management.azure.com
     - msfoundryswctl.services.ai.azure.com
+    - learn.microsoft.com          # Microsoft Learn model-retirement / replacement docs
 safe-outputs:
   create-issue:
   create-pull-request:
@@ -67,11 +68,20 @@ Model Memory, and provision a **canary** deployment of the replacement.
 ## What the agent does
 For **each model whose retirement date is < 120 days away** (from the `## Models in use` table of the Model Memory):
 
-1. **Resolve the substitute from documentation.** Use the `provider-catalog` skill + Microsoft
-   Learn model-retirement/replacement docs + `model-catalog.json` to find the designated successor
-   (`microsoft_recommended`) or the newest GA in the family (`latest`), per the `prefer` input.
-   If **no released substitute exists** (too new / not GA / not available in region) → **STOP**
-   (Gate 2): open an issue and halt.
+1. **Resolve the substitute — a flagged model MUST always get a replacement.** Work through this
+   ordered fallback chain and stop at the first that yields a **GA model that exists in
+   `model-catalog.json` for the region** (so it can actually be deployed):
+   1. The catalog's `replacementConfig` for the retiring model (`microsoft_recommended`).
+   2. The **"Suggested replacement"** column of the Microsoft Learn *model-retirement schedule*
+      (`https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/model-retirement-schedule`
+      and `.../concepts/model-retirements`).
+   3. The newest GA model in the **same family** present in `model-catalog.json` (`latest`).
+   4. **Your own knowledge** — if none of the above resolves, pick the closest GA model in the
+      catalog by **capability and cost** (context window, modality, reasoning tier, price band).
+      State the reasoning in the Model Memory note and in the PR body.
+   > A **missing / null `replacementConfig` is NOT a stop condition.** If the model is within the
+   > retirement window you **must** carry a substitute forward — only fall to Gate 2 if the region
+   > catalog contains **no deployable GA model at all** for that capability class.
 2. **Record the substitute in the Model Memory** — add/update a row in the
    `## Replacements / migration targets` table with `status: planned` (see the `model-memory` skill).
 3. **Ensure the canary Foundry account exists** on the canary subscription (idempotent):
@@ -114,7 +124,11 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.
 
-## Gate 2 — HARD STOP
-- **fail (STOP)** if any flagged model has **no released substitute** (too new) → open issue
-  `Phase 2: target model not yet released — pipeline stopped` and halt.
-- **pass** if every flagged model has a substitute resolved **and** its canary deployment exists.
+## Gate 2 — HARD STOP (last resort only)
+- **fail (STOP)** only if a flagged model has **no deployable GA substitute of any kind** — i.e.
+  the region `model-catalog.json` contains no GA model in the same capability class after the full
+  fallback chain (including your own knowledge) → open issue
+  `Phase 2: no deployable substitute found — pipeline stopped` and halt. A missing/null
+  `replacementConfig` alone is **not** a stop.
+- **pass** if every flagged model has a substitute resolved (from config, docs, family, or reasoned
+  knowledge) **and** its canary deployment exists.

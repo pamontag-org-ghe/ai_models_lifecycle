@@ -97,9 +97,11 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
    `status: canary-deployed` in the `## Replacements / migration targets` table.
 
 ## Output & persistence
-- Deliver the updated `model-lifecycle/memory/ai-models.md` as a **pull request** (via the
-  `create-pull-request` safe-output). **Do not** run `git commit`/`git push` — a sandbox commit
-  is discarded.
+- **Required final step:** after editing `model-lifecycle/memory/ai-models.md`, you **MUST**
+  invoke the **`create-pull-request` safe-output** to persist it. Writing the file alone does
+  **not** open a PR — the run reports `noop` and nothing is saved. Always finish by requesting the
+  pull request (targeting the branch you were dispatched from), even if the memory looks already
+  up to date. **Do not** run `git commit`/`git push` yourself — a sandbox commit is discarded.
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.

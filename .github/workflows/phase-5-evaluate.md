@@ -76,7 +76,8 @@ az load test-run create --test-id model-canary-load \
 python ops/cost_report.py --scope "$AZURE_CANARY_SUBSCRIPTION_ID" \
   --deployment "$CANDIDATE_DEPLOYMENT" --append reports/eval-$(date +%F).md
 
-git add reports/eval-*.md && git commit -m "eval: current vs candidate" && git push
+# NOTE: do NOT git commit/push from the sandbox (it is discarded). Just write the report
+# file(s) under reports/ — the create-pull-request safe-output persists them (see below).
 ```
 
 Latency/throughput come from **Azure Monitor** custom metrics emitted during the run; the report
@@ -86,5 +87,8 @@ merges quality scores, operational KPIs and cost into one artifact.
 - **pass** if the regression gate in `config/kpi.yml` passes (`allowed_failures: 0`) **and** the required human approval is recorded.
 - **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking the report; halt.
 
-## Output
-`reports/eval-<date>.md` committed to the repo (accessible to stakeholders).
+## Output & persistence
+`reports/eval-<date>.md`, accessible to stakeholders. **Required final step:** after writing the
+report file(s) under `reports/`, you **MUST** invoke the **`create-pull-request` safe-output** to
+persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is
+saved. Do **not** run `git commit`/`git push` yourself (a sandbox commit is discarded).

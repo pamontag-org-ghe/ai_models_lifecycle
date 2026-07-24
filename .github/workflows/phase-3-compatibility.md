@@ -55,7 +55,10 @@ git switch -c chore/migrate-<model>-<version>
 python -m pytest -q            # run the project's tests
 ```
 - Update code + docs; regenerate the compatibility report.
-- Open a **draft pull request** for human review (via safe-outputs).
+- **Required final step:** you **MUST** invoke the **`create-pull-request` safe-output** to open a
+  **draft pull request** for human review. Editing files alone does **not** open a PR — the run
+  reports `noop` and nothing is saved. Do **not** run `git commit`/`git push` yourself (a sandbox
+  commit is discarded); the `git switch -c` above is only to organise your edits.
 
 ## Gate 3
 - **pass** if: (a) `refactor_required == false` and code is confirmed compatible, **or**

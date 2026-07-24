@@ -361,6 +361,9 @@ Remove-Item fic-flex.json
   (`az rest --method GET --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials"`),
   wait a couple of minutes, or fall back to **one standard subject credential per branch** — the
   most reliable option: reuse the §7.2 block, changing only the trailing `:ref:refs/heads/<branch>`.
+- **The Azure CLI can't list or delete flexible FICs** (`az ad app federated-credential list/delete`
+  fails with *"Property 'subject' cannot be empty."* because they have no `subject`). Manage them
+  through Graph: `GET`/`DELETE` `https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials[/{id}]`.
 
 ### 7.3 RBAC on the Foundry resource
 ```powershell

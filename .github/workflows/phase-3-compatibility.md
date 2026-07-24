@@ -53,19 +53,20 @@ the API calls on a branch and open a PR with a compatibility report.
 
 ## If `refactor_required`
 ```bash
-git switch -c chore/migrate-<model>-<version>
-# the coding agent edits client calls, params, prompts, api-version, config
+# the coding agent edits client calls, params, prompts, api-version, config IN PLACE
 python -m pytest -q            # run the project's tests
 ```
 - Update code + docs; regenerate the compatibility report.
 - **Required final step:** you **MUST** invoke the **`create-pull-request` safe-output** to open a
   **draft pull request** for human review. Editing files alone does **not** open a PR — the run
-  reports `noop` and nothing is saved. Do **not** run `git commit`/`git push` yourself (a sandbox
-  commit is discarded); the `git switch -c` above is only to organise your edits.
-  Set the PR **base** to the branch this workflow was **dispatched from** — the value of the
-  `GITHUB_REF_NAME` env var (e.g. `audit` or `main`); pass it as the `base` (allowed: `audit`,
-  `main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD` — you create a feature branch for the
-  refactor, so `HEAD` is that branch and base == head makes the PR fail (*"No commits were found"*).
+  reports `noop` and nothing is saved.
+- **Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` /
+  `git add` / `git commit` / `git push` / `git rm`. Just leave your edited files in the working
+  tree; gh-aw builds the branch, commit and PR from those changes. If you create a branch or commit
+  yourself, gh-aw pins the base to your own `HEAD` and the PR fails with *"No commits were found"*.
+- **PR base branch:** pass the value of the `GITHUB_REF_NAME` env var (e.g. `audit` or `main`) as
+  the `base` (allowed: `audit`, `main`). Do **NOT** derive it from `git`. If `GITHUB_REF_NAME` is
+  empty, fall back to `main`.
   If `GITHUB_REF_NAME` is empty, fall back to `main`.
 
 ## Gate 3

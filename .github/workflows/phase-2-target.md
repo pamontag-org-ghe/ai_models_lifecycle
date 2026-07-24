@@ -118,13 +118,14 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
 - **Required final step:** after editing `model-lifecycle/memory/ai-models.md`, you **MUST**
   invoke the **`create-pull-request` safe-output** to persist it. Writing the file alone does
   **not** open a PR — the run reports `noop` and nothing is saved. Always finish by requesting the
-  pull request (targeting the branch you were dispatched from), even if the memory looks already
-  up to date. **Do not** run `git commit`/`git push` yourself — a sandbox commit is discarded.
-  Set the PR **base** to the branch this workflow was **dispatched from** — the value of the
-  `GITHUB_REF_NAME` env var (e.g. `audit` or `main`); pass it as the `base` (allowed: `audit`,
-  `main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD` — if you created a feature branch for
-  your edits, `HEAD` is that branch and base == head makes the PR fail (*"No commits were found"*).
-  If `GITHUB_REF_NAME` is empty, fall back to `main`.
+  pull request, even if the memory looks already up to date.
+- **Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` /
+  `git add` / `git commit` / `git push` / `git rm`. Just leave your edited file(s) in the working
+  tree; gh-aw builds the branch, commit and PR from those changes. If you create a branch or commit
+  yourself, gh-aw pins the base to your own `HEAD` and the PR fails with *"No commits were found"*.
+- **PR base branch:** pass the value of the `GITHUB_REF_NAME` env var (e.g. `audit` or `main`) as
+  the `base` (allowed: `audit`, `main`). Do **NOT** derive it from `git`. If `GITHUB_REF_NAME` is
+  empty, fall back to `main`.
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.

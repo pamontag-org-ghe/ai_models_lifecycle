@@ -83,19 +83,20 @@ file is needed**. (A run-local `models_flagged.json` summary may be written for 
 
 > **Persistence — required final step:** after editing `model-lifecycle/memory/ai-models.md`
 > in the workspace, you **MUST** invoke the **`create-pull-request` safe-output** to persist it.
-> Do **not** end the task with only file edits, and do **not** run `git commit`/`git push`
-> yourself (a sandbox commit is discarded). Writing the file alone does **not** open a PR — the
-> run will report `noop` and nothing is saved. Always finish by requesting the pull request
-> (title `Phase 1: update AI Model Memory`, targeting the branch you were dispatched from). Even
-> if the memory looks already up to date, still emit the `create-pull-request` output so the run
+> Writing the file alone does **not** open a PR — the run will report `noop` and nothing is saved.
+> Always finish by requesting the pull request (title `Phase 1: update AI Model Memory`). Even if
+> the memory looks already up to date, still emit the `create-pull-request` output so the run
 > produces a reviewable artifact.
 >
-> **PR base branch:** set the pull request **base** to the branch this workflow was **dispatched
-> from** — this is the value of the `GITHUB_REF_NAME` environment variable (e.g. `audit` or
-> `main`). Pass that exact value as the `base` of the `create-pull-request` output (allowed:
-> `audit`, `main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD`: if you created a feature
-> branch for your edits, `HEAD` points to *that* branch, and using it as `base` makes base == head
-> (the PR fails with *"No commits were found"*). If `GITHUB_REF_NAME` is empty, fall back to `main`.
+> **Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` /
+> `git add` / `git commit` / `git push` / `git rm`. Just leave your edited file(s) in the working
+> tree; gh-aw builds the branch, commit and PR from those changes. If you create a branch or
+> commit yourself, gh-aw pins the base to your own `HEAD` and the PR fails with
+> *"No commits were found"*.
+>
+> **PR base branch:** pass the value of the `GITHUB_REF_NAME` environment variable (e.g. `audit`
+> or `main`) as the `base` of the `create-pull-request` output (allowed: `audit`, `main`). Do
+> **NOT** derive it from `git`. If `GITHUB_REF_NAME` is empty, fall back to `main`.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

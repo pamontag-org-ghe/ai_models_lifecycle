@@ -78,9 +78,14 @@ conflict). Models within the retirement window are simply the rows whose **retir
 is < 120 days away — the memory table itself carries that, so **no cross-run `models_flagged.json`
 file is needed**. (A run-local `models_flagged.json` summary may be written for the logs only.)
 
-> **Persistence:** just edit the files in the workspace — do **not** run `git commit`/`git push`
-> yourself (a sandbox commit is discarded). gh-aw captures your file changes and opens a
-> **pull request** automatically via the `create-pull-request` safe-output.
+> **Persistence — required final step:** after editing `model-lifecycle/memory/ai-models.md`
+> in the workspace, you **MUST** invoke the **`create-pull-request` safe-output** to persist it.
+> Do **not** end the task with only file edits, and do **not** run `git commit`/`git push`
+> yourself (a sandbox commit is discarded). Writing the file alone does **not** open a PR — the
+> run will report `noop` and nothing is saved. Always finish by requesting the pull request
+> (title `Phase 1: update AI Model Memory`, targeting the branch you were dispatched from). Even
+> if the memory looks already up to date, still emit the `create-pull-request` output so the run
+> produces a reviewable artifact.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

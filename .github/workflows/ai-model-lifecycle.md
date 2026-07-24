@@ -1,34 +1,16 @@
 ---
-# 00 — Orchestrator: scheduled entry point that runs the 7 gated phases in order.
+# Coordinator (human-in-the-loop). Does NOT auto-run the phases; it reports pipeline
+# status and requests human approval between phases. Each phase is dispatched by a human.
 on:
   workflow_dispatch:
-    inputs:
-      prefer:
-        description: "Target selection policy"
-        type: choice
-        options: [microsoft_recommended, latest]
-        default: microsoft_recommended
 permissions:
   contents: read
-  id-token: write             # OIDC federation to Azure
-  copilot-requests: write     # keyless auth for the Copilot engine (no PAT needed)
+  id-token: write
+  copilot-requests: write
 engine:
   id: copilot
   model: any
-steps:
-  - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
-    uses: azure/login@v2
-    with:
-      client-id: ${{ vars.AZURE_CLIENT_ID }}
-      tenant-id: ${{ vars.AZURE_TENANT_ID }}
-      subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-network:
-  allowed:
-    - defaults
-    - login.microsoftonline.com
-    - login.microsoft.com
-    - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
+network: defaults
 safe-outputs:
   create-issue:
   add-comment:
@@ -38,29 +20,54 @@ tools:
     allowed: [get_file_contents, list_commits]
 ---
 
-# AI Model Lifecycle — Orchestrator
+# AI Model Lifecycle — Coordinator (human-in-the-loop)
 
-You coordinate the model-lifecycle pipeline. Run the phases **in order** and honour every gate.
+You are a **read-only coordinator**. You do **NOT** execute the lifecycle phases and you do **NOT**
+change code, models, or infrastructure. You report where the pipeline stands and tell the human
+what to approve and dispatch next.
 
-## Rules
-1. Execute phases sequentially: **1 → 2 → 3 → 4 → 5 → 6 → 7**.
-2. After each phase, read its **gate** result (`pass` / `fail`).
-3. On **`fail`** (including the hard STOP gates 2 and 4): **stop immediately**, open an issue titled `Model lifecycle halted at Phase <n>: <reason>`, and do not run further phases.
-4. On **`pass`**, continue to the next phase.
-5. Phases **1–3** must use the **Copilot coding agent** to analyse project documentation and source code.
-6. Always leave an audit trail: add a comment summarising each phase's outcome.
+## Why this exists
+Each phase runs as its **own** workflow (`phase-1-audit` … `phase-7-cutover`), **dispatched by a
+human**. Every phase delivers its result as a **pull request** or **issue** that a human reviews
+and approves **before** the next phase is dispatched. A human stays in the loop at every gate —
+nothing advances automatically.
 
-## Steps
-- **Phase 1 – Audit:** run `.github/workflows/phase-1-audit.md` logic; produce/refresh `model-lifecycle/memory/ai-models.md`; emit `models_flagged`. Gate 1: at least one model resolved.
-- **Phase 2 – Target & Deploy:** resolve replacement via the `provider-catalog` skill and **deploy the target as a canary** (prefer a separate Azure subscription for fresh regional quota). Gate 2 (**STOP**): `target_available` must be true.
-- **Phase 3 – Compatibility:** analyse code; if `refactor_required`, open a branch + PR with the refactor and a compatibility report. Gate 3: compat report generated and PR opened (or "no change needed").
-- **Phase 4 – Golden set:** verify (or **build** — synthetic + production traces, or via the Copilot agent) `eval/golden_dataset.jsonl` + `config/kpi.yml`. Gate 4 (**STOP**): both present.
-- **Phase 5 – Evaluate:** parallel current vs candidate → generate dataset → evaluate (LLM-judge **GPT-5.x**) → capture KPIs (Azure Monitor, Azure Load Testing, Azure AI Foundry Evaluations, Azure Cost Management) → commit `reports/eval-<date>.md`. Gate 5: regression gate passes (see `config/kpi.yml`) and human approval recorded.
-- **Phase 6 – Rollout:** drive `config/rollout.yml` stages via APIM. Gate 6: each stage's `promote_if` holds.
-- **Phase 7 – Cutover:** execute `config/cutover.yml`; retire the old model. Gate 7: post-switch smoke + observation window pass.
+## What you do
+1. Read the current state:
+   - `model-lifecycle/memory/ai-models.md` (Model Memory + replacements table),
+   - open pull requests and issues (`gh pr list`, `gh issue list`),
+   - the latest `reports/eval-*.md` if present.
+2. Determine the **current phase** and whether its gate is **satisfied and human-approved**:
+   - Phase 1 → Model Memory PR merged?
+   - Phase 2 → replacement + canary PR merged? (hard STOP if no substitute)
+   - Phase 3 → migration PR reviewed & merged, tests green?
+   - Phase 4 → golden set + KPI config present? (hard STOP if missing)
+   - Phase 5 → eval report reviewed & **approved** (regressions within tolerance)?
+   - Phase 6 → rollout stage healthy & approved?
+   - Phase 7 → cutover approved.
+3. Post a **status / approval-request** issue titled `Pipeline status — Phase <n> awaiting approval`
+   that: summarises the last completed phase and links its artifacts (PR/issue/report), states the
+   **gate result**, and gives the human the **exact next action** (e.g. "review & merge PR #X, then
+   dispatch `phase-<n+1>-…`").
+4. **Stop.** Never dispatch or run the next phase yourself.
 
-## Compile & run
+## Human-in-the-loop gates (a person must approve)
+- **Phase 3** — the model-migration **PR** must be reviewed and merged.
+- **Phase 5** — the evaluation **report** must be approved (regressions within tolerance).
+- **Phase 6 / Phase 7** — production rollout & cutover require explicit human approval; protect
+  those workflows with a GitHub **Environment** that has **required reviewers**.
+
+## Hard STOP gates (fail-safe)
+- **Phase 2** — no released substitute → pipeline stops with an issue.
+- **Phase 4** — no golden set / KPI config → pipeline stops with an issue.
+
+## Dispatch reference (run one phase at a time, only after the previous is approved)
 ```bash
-gh aw compile .github/workflows/ai-model-lifecycle.md
-gh workflow run "ai-model-lifecycle" -f prefer=microsoft_recommended
+gh workflow run "phase-1-audit"
+gh workflow run "phase-2-target" -f prefer=microsoft_recommended
+gh workflow run "phase-3-compatibility"
+gh workflow run "phase-4-golden-set"
+gh workflow run "phase-5-evaluate"
+gh workflow run "phase-6-rollout" -f stage=shadow
+gh workflow run "phase-7-cutover"
 ```

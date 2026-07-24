@@ -14,13 +14,26 @@ permissions:
 engine:
   id: copilot
   model: any
+env:
+  # Share the az CLI session (written by azure/login) with the agent sandbox so the
+  # agent can run management-plane `az` provisioning commands within the run.
+  AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_REGION: ${{ vars.AZURE_REGION }}
+  AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
+  CANARY_FOUNDRY_ACCOUNT: ${{ vars.CANARY_FOUNDRY_ACCOUNT }}
+  CANARY_RG: ${{ vars.CANARY_RG }}
 steps:
-  - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
+  - name: Azure login (OIDC → shared az session)
     uses: azure/login@v2
     with:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  - name: Fetch model catalog into the workspace
+    shell: bash
+    run: |
+      az cognitiveservices model list --location "${{ vars.AZURE_REGION }}" -o json \
+        > model-catalog.json 2>/dev/null || echo '[]' > model-catalog.json
 network:
   allowed:
     - defaults
@@ -30,47 +43,65 @@ network:
     - msfoundryswctl.services.ai.azure.com
 safe-outputs:
   create-issue:
+  create-pull-request:
+    draft: true
 tools:
   bash: [":*"]
 ---
 
 # Phase 2 — Target & Deploy
 
-**Goal:** resolve a concrete replacement for each flagged model, gather its technical contract using the `provider-catalog` skill, and **deploy it as a canary** ready for parallel evaluation.
+**Goal:** for every model near retirement, resolve a **documented replacement**, record it in the
+Model Memory, and provision a **canary** deployment of the replacement.
 
-## Steps
-1. For each entry in `models_flagged.json`, resolve the target according to `prefer`
-   (`microsoft_recommended` = designated successor; `latest` = newest GA in family).
-2. Collect: endpoint, api-version, SDK/client, parameters (context window, tool schema),
-   prompt format, quota/region availability.
-3. Decide `refactor_required` (endpoint/API/SDK/params/prompt differ from current).
-4. **Deploy the target as a canary** alongside the current model (see below).
+## Inputs
+- `model-lifecycle/memory/ai-models.md` — the Model Memory (produced by Phase 1).
+- `models_flagged.json` — models with a retirement date inside the window (from Phase 1).
+- `model-catalog.json` — available Azure models in the region (fetched by the setup step).
 
-## How the agent runs this phase
-No bespoke scripts are required — the Copilot agent resolves the target via the
-`provider-catalog` skill and deploys the canary with its `az` tool.
+## What the agent does
+For **each model whose retirement date is < 120 days away** (from the Model Memory / `models_flagged.json`):
 
-```bash
-# 1) resolve the successor + its contract from the Azure OpenAI / Foundry catalog
-az cognitiveservices model list --location "$AZURE_REGION" -o json
-# The agent writes target.json =>
-#   { model, version, endpoint, sdk, api_version, params, prompt_notes,
-#     refactor_required, target_available }
+1. **Resolve the substitute from documentation.** Use the `provider-catalog` skill + Microsoft
+   Learn model-retirement/replacement docs + `model-catalog.json` to find the designated successor
+   (`microsoft_recommended`) or the newest GA in the family (`latest`), per the `prefer` input.
+   If **no released substitute exists** (too new / not GA / not available in region) → **STOP**
+   (Gate 2): open an issue and halt.
+2. **Record the substitute in the Model Memory** — add/update a row in the
+   `## Replacements / migration targets` table with `status: planned` (see the `model-memory` skill).
+3. **Ensure the canary Foundry account exists** on the canary subscription (idempotent):
+   ```bash
+   az account set --subscription "$AZURE_CANARY_SUBSCRIPTION_ID"
+   if ! az cognitiveservices account show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" >/dev/null 2>&1; then
+     az cognitiveservices account create -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+       --kind AIServices --sku S0 --location "$AZURE_REGION" --yes
+   fi
+   ```
+4. **Ensure the substitute model is deployed** on the canary Foundry (idempotent). Use the
+   substitute deployment name you resolved in step 1 as `$SUBSTITUTE`:
+   ```bash
+   if ! az cognitiveservices account deployment show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+        --deployment-name "$SUBSTITUTE" >/dev/null 2>&1; then
+     az cognitiveservices account deployment create -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+       --deployment-name "$SUBSTITUTE" --model-name "$SUBSTITUTE" --model-version "latest" \
+       --model-format OpenAI --sku-name GlobalStandard --sku-capacity 1
+   fi
+   CANARY_ENDPOINT=$(az cognitiveservices account show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+     --query "properties.endpoint" -o tsv)
+   ```
+   > **Capacity tip:** a separate canary subscription provides **fresh regional quotas**, improving
+   > provisioning success for the new model.
+5. **Update the Model Memory** with the substitute **deployment name + endpoint** pointers and set
+   `status: canary-deployed` in the `## Replacements / migration targets` table.
 
-# 2) deploy the resolved target as a CANARY (fresh regional quota in a separate subscription)
-#    $TARGET_MODEL is the successor the agent resolved in step 1 (NOT pre-configured).
-az account set --subscription "$AZURE_CANARY_SUBSCRIPTION_ID"
-az cognitiveservices account deployment create \
-  --name "$CANARY_FOUNDRY_ACCOUNT" --resource-group "$CANARY_RG" \
-  --deployment-name "$TARGET_MODEL" \
-  --model-name "$TARGET_MODEL" --model-version "latest" \
-  --model-format OpenAI --sku-capacity 1 --sku-name "GlobalStandard"
-# The agent records canary.json => { candidate_deployment: $TARGET_MODEL, endpoint, api_version }
-```
+## Output & persistence
+- Deliver the updated `model-lifecycle/memory/ai-models.md` as a **pull request** (via the
+  `create-pull-request` safe-output). **Do not** run `git commit`/`git push` — a sandbox commit
+  is discarded.
+- Emit `target.json` = `{ model, substitute, version, endpoint, refactor_required, target_available }`
+  and `canary.json` = `{ candidate_deployment: $SUBSTITUTE, endpoint }` for Phase 3.
 
-> **Capacity tip:** deploying the canary in a **separate Azure subscription** gives a
-> **fresh set of regional quotas**, improving the chance of successful provisioning of the
-> new Azure OpenAI model.
-- **fail (STOP)** if `target_available == false` (the intended replacement is **not yet released** / not GA / not in region). The model is "too new".
-  → open issue `Phase 2: target model not yet released — pipeline stopped` and halt.
-- **pass** if a released target is resolved **and** the canary is deployed. Pass `target.json`, `canary.json` (and `refactor_required`) to Phase 3.
+## Gate 2 — HARD STOP
+- **fail (STOP)** if any flagged model has **no released substitute** (too new) → open issue
+  `Phase 2: target model not yet released — pipeline stopped` and halt.
+- **pass** if every flagged model has a substitute resolved **and** its canary deployment exists.

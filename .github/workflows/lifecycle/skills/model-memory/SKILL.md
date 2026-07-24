@@ -21,6 +21,20 @@ The file MUST contain a `## Models in use` table with these columns:
 - `pinned` rows are **never** auto-modified by the pipeline.
 - A `## Detection log` table records every automated action (append-only).
 
+The file SHOULD ALSO contain a `## Replacements / migration targets` table (populated by
+Phase 2 — Target & Deploy):
+
+`id | current model | current version | substitute model | substitute version | canary deployment | canary endpoint | status | resolved from | notes`
+
+- `id` — matches the `id` of the current model row in `## Models in use`.
+- `status` — one of `planned`, `canary-deployed`, `validated`, `rolled-out`, `retired`, or `pinned`.
+- `resolved from` — where the substitute was determined (e.g. a Microsoft Learn doc URL / the catalog).
+- Pointers (`canary deployment` + `canary endpoint`) are filled once Phase 2 provisions the canary.
+
+Together the three tables form the model **history**: `## Models in use` (current state),
+`## Replacements / migration targets` (planned/deployed successors with their pointers), and
+`## Detection log` (append-only audit trail of every change).
+
 ## How Phase 1 uses it
 1. **If the memory file exists** → load it as the baseline.
 2. **Detect current usage**:
@@ -31,6 +45,15 @@ The file MUST contain a `## Models in use` table with these columns:
    - Existing row changed (new version) → update the row, log the change.
    - Conflict with a human `pinned` row → do **not** overwrite; open an issue.
 4. **Commit** the updated memory file back to the repo (governed via `safe-outputs`).
+
+## How Phase 2 uses it
+1. Reads the `## Models in use` table and `models_flagged` for models near retirement.
+2. Resolves each **substitute** from documentation and writes/updates the matching row in
+   `## Replacements / migration targets` (status `planned`).
+3. After provisioning the canary, fills the `canary deployment` + `canary endpoint` pointers and
+   sets status `canary-deployed`; appends a detection-log entry.
+4. Later phases advance the `status` (`validated` → `rolled-out`), and when the old model is
+   retired its `## Models in use` row is set to `retired`.
 
 ## Update triggers
 - A new model appears in code/docs.

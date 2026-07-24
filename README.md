@@ -161,10 +161,11 @@ dispatched from (`github.ref_name`). So dispatching a phase from `audit` produce
    ```
 3. Merge each phase PR into **`audit`** (not `main`) — that merge is the approval gate, exactly as
    before, just on the `audit` line.
-4. **Add an OIDC federated credential for the branch.** The presented subject changes with the
-   branch, e.g. `repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/audit`.
-   Add a matching federated credential (or a single **flexible** credential covering all branches),
-   otherwise Azure login fails with `AADSTS700213`.
+4. **Cover the branch in OIDC.** The presented subject changes with the branch, e.g.
+   `repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/audit`. Add a
+   matching federated credential — easiest is the **one flexible credential covering all branches**
+   in [§7.2](#72-entra-app-registration--federated-credentials-oidc); otherwise Azure login fails
+   with `AADSTS700213`.
 
 **Notes:**
 - Keep the compiled `.lock.yml` files present on `audit` (branching from `main` ensures this). If
@@ -288,9 +289,47 @@ az ad app federated-credential create --id $APP_ID --parameters "@fic-main.json"
 Remove-Item fic-main.json
 ```
 > Add one credential per subject you use (branches, `pull_request`, environments), **or** create
-> a single *flexible* federated credential with a claims-matching expression. If login fails with
-> **`AADSTS700213`**, the presented subject doesn't match any credential — copy the exact subject
-> from the failing run's log and add it.
+> a single *flexible* federated credential with a claims-matching expression (below). If login
+> fails with **`AADSTS700213`**, the presented subject doesn't match any credential — copy the
+> exact subject from the failing run's log and add it.
+
+#### Cover **all branches** with one *flexible* federated credential
+
+Instead of one credential per branch, use a single **flexible federated identity credential**
+(claims-matching). Entra does **not** allow standard (subject-based) and flexible credentials to
+coexist on the same app, so remove the subject-based ones first, then create the flexible one:
+
+```powershell
+$APP_ID = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+
+# 1) remove any existing standard (subject-based) credentials on the app
+az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEach-Object {
+  az ad app federated-credential delete --id $APP_ID --federated-credential-id $_
+}
+
+# 2) create ONE flexible credential that matches EVERY branch
+@'
+{
+  "name": "gh-all-branches",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "audiences": ["api://AzureADTokenExchange"],
+  "claimsMatchingExpression": {
+    "value": "claims['sub'] matches 'repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/*'",
+    "languageVersion": 1
+  }
+}
+'@ | Set-Content -Encoding utf8 fic-flex.json
+
+az ad app federated-credential create --id $APP_ID --parameters "@fic-flex.json"
+Remove-Item fic-flex.json
+```
+
+- The `*` in the pattern matches any branch name (including `feature/x`).
+- To **also** cover pull-request and environment runs, broaden the pattern to
+  `repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:*` (more permissive), or add
+  extra expressions joined with `||`.
+- `languageVersion` must be `1`; a recent Azure CLI is required. Verify with
+  `az ad app federated-credential list --id $APP_ID -o table`.
 
 ### 7.3 RBAC on the Foundry resource
 ```powershell

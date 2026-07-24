@@ -54,13 +54,15 @@ tools:
 **Goal:** for every model near retirement, resolve a **documented replacement**, record it in the
 Model Memory, and provision a **canary** deployment of the replacement.
 
-## Inputs
-- `model-lifecycle/memory/ai-models.md` — the Model Memory (produced by Phase 1).
-- `models_flagged.json` — models with a retirement date inside the window (from Phase 1).
-- `model-catalog.json` — available Azure models in the region (fetched by the setup step).
+## Inputs (the Model Memory is the single durable hand-off between phases)
+- `model-lifecycle/memory/ai-models.md` — the Model Memory, read from the **merged `main`**.
+  **Recompute the flagged set from it**: the `## Models in use` rows whose **retirement date** is
+  < 120 days away. There is no cross-run `models_flagged.json` dependency — the memory is the
+  source of truth.
+- `model-catalog.json` — available Azure models in the region (fetched by the setup step of this run).
 
 ## What the agent does
-For **each model whose retirement date is < 120 days away** (from the Model Memory / `models_flagged.json`):
+For **each model whose retirement date is < 120 days away** (from the `## Models in use` table of the Model Memory):
 
 1. **Resolve the substitute from documentation.** Use the `provider-catalog` skill + Microsoft
    Learn model-retirement/replacement docs + `model-catalog.json` to find the designated successor
@@ -98,8 +100,9 @@ For **each model whose retirement date is < 120 days away** (from the Model Memo
 - Deliver the updated `model-lifecycle/memory/ai-models.md` as a **pull request** (via the
   `create-pull-request` safe-output). **Do not** run `git commit`/`git push` — a sandbox commit
   is discarded.
-- Emit `target.json` = `{ model, substitute, version, endpoint, refactor_required, target_available }`
-  and `canary.json` = `{ candidate_deployment: $SUBSTITUTE, endpoint }` for Phase 3.
+- The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
+  (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
+  `canary.json` you write are per-run conveniences only, not a cross-run dependency.
 
 ## Gate 2 — HARD STOP
 - **fail (STOP)** if any flagged model has **no released substitute** (too new) → open issue

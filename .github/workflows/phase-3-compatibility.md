@@ -36,11 +36,16 @@ tools:
 
 # Phase 3 — Compatibility (Copilot coding agent)
 
-**Goal:** determine whether swapping to `target.json` is compatible with the existing code; if not, refactor the API calls on a branch and open a PR with a compatibility report.
+**Goal:** determine whether swapping to the **substitute** recorded in the Model Memory
+`## Replacements / migration targets` table is compatible with the existing code; if not, refactor
+the API calls on a branch and open a PR with a compatibility report.
 
 ## Coding-agent analysis
-1. Read the source paths where the current model is used (from Model Memory `where used`).
-2. Compare the current call sites against the target's contract (endpoint, api-version, SDK method, parameter/prompt schema, structured-output mode, tool-calling format).
+1. Read the substitute model + version + canary endpoint from the Model Memory
+   `## Replacements / migration targets` table (read from the **merged `main`**), and the source
+   paths where the current model is used (from `## Models in use` → `where used`).
+2. Compare the current call sites against the substitute's contract (endpoint, api-version, SDK
+   method, parameter/prompt schema, structured-output mode, tool-calling format).
 3. Produce `reports/compatibility-<date>.md`: what is incompatible and how to resolve it.
 
 ## If `refactor_required`

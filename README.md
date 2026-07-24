@@ -94,6 +94,49 @@ explaining why (fail-safe by design).
   scans, the Model Memory file, `eval/golden_dataset.jsonl`, `lifecycle/config/*.yml`) — never
   how the application is built.
 
+### Phase hand-off & flow (how phases connect)
+
+**The Model Memory (`model-lifecycle/memory/ai-models.md`) is the single durable hand-off between
+phases.** Every phase reads it from `main` and writes its updates back as a pull request. There is
+**no** cross-run `models_flagged.json` / `target.json` / `canary.json` dependency — those are, at
+most, per-run log artifacts. Each phase recomputes what it needs from the memory tables:
+`## Models in use` (current), `## Replacements / migration targets` (substitute + canary pointers),
+`## Detection log` (audit trail).
+
+**The canonical loop (human-in-the-loop):**
+
+1. **Dispatch the phase on `main`** (`gh workflow run "phase-N-…"`). It checks out `main`, so it
+   sees everything the previous phases already merged.
+2. The phase makes its changes in the workspace and opens a **pull request targeting `main`**
+   (via the `create-pull-request` safe-output — the agent never `git push`es directly).
+3. A human **reviews and merges** that PR into `main`. **This merge is the approval gate.**
+4. **Dispatch the next phase on `main`.** It now reads the merged memory and continues.
+
+The `ai-model-lifecycle` coordinator workflow doesn't run phases; it reports status and tells you
+which PR to merge and which phase to dispatch next.
+
+**Answers to the common questions:**
+
+- **Where does `models_flagged.json` come from?** It is **not** a committed cross-run file. Phase 2
+  recomputes the flagged set directly from the merged Model Memory (rows whose retirement date is
+  < 120 days). Nothing extra needs to be committed.
+- **Do I merge the Phase 1 PR before running Phase 2?** **Yes.** Merge the Phase 1 Model-Memory PR
+  into `main`, then dispatch Phase 2 **on `main`**. Don't run Phase 2 on the PR branch, and don't
+  auto-trigger it on merge — manual dispatch keeps a human at each gate.
+- **If I run a phase on a branch, do I get a branch-of-a-branch?** Yes — that's the messy case to
+  avoid. `create-pull-request` bases the new PR on whatever ref you dispatched from. **Always
+  dispatch on `main`** (after merging the previous PR) so every phase produces a clean, independent
+  PR to `main`.
+
+```mermaid
+flowchart LR
+  A[Dispatch phase N on main] --> B[Phase opens PR to main]
+  B --> C{Human review}
+  C -- merge --> D[main updated -> Model Memory advanced]
+  D --> E[Dispatch phase N+1 on main]
+  C -- reject --> A
+```
+
 ---
 
 ## 4. Evaluation strategy & KPIs

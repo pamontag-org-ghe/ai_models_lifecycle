@@ -74,8 +74,9 @@ cat model-catalog.json   # [].model.name / .model.version / .model.deprecation.i
 ```
 The agent then **writes/updates** `model-lifecycle/memory/ai-models.md` per the
 `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on
-conflict) and emits `models_flagged.json` = `{id, model, version, retirement_date}` for models
-inside the window (default 120 days).
+conflict). Models within the retirement window are simply the rows whose **retirement date**
+is < 120 days away — the memory table itself carries that, so **no cross-run `models_flagged.json`
+file is needed**. (A run-local `models_flagged.json` summary may be written for the logs only.)
 
 > **Persistence:** just edit the files in the workspace — do **not** run `git commit`/`git push`
 > yourself (a sandbox commit is discarded). gh-aw captures your file changes and opens a
@@ -86,4 +87,6 @@ inside the window (default 120 days).
 - **fail** if no model is *used in application code* (docs/config-only mentions do not count) → open issue `Phase 1: no AI model detected`.
 
 ## Output
-`models_flagged.json` → list of `{id, model, version, retirement_date}` inside the retirement window; consumed by Phase 2. The updated `ai-models.md` (+ `models_flagged.json`) is delivered as an automatically-opened **pull request** (via `create-pull-request`).
+The durable output is the updated **Model Memory** (`model-lifecycle/memory/ai-models.md`),
+delivered as an automatically-opened **pull request** (via `create-pull-request`). It is the
+single source of truth handed to Phase 2 once a human **reviews and merges** it into `main`.

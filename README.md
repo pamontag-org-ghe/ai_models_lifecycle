@@ -276,6 +276,16 @@ numeric org/repo IDs, e.g.:
 repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main
 ```
 
+> **Where do the numeric IDs (`@244688864` / `@1309945646`) come from?** They are the GitHub
+> **org** and **repository** database IDs, injected into the OIDC `sub` claim on GitHub Enterprise
+> Cloud **with data residency**. You don't invent them — read the **exact** value from a run:
+> open the failing/attempted run → the **`Azure login (OIDC …)`** step → **"Federated token
+> details" → `subject claim`**, e.g.
+> `subject claim - repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main`.
+> The same string appears in the **`AADSTS700213`** error as *"presented assertion subject"*.
+> Copy that subject verbatim into the credential (only the trailing `:ref:refs/heads/<branch>` part
+> changes per branch).
+
 ```powershell
 @'
 {

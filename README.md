@@ -381,6 +381,26 @@ Remove-Item fic-flex.json
 - **The Azure CLI can't list or delete flexible FICs** (`az ad app federated-credential list/delete`
   fails with *"Property 'subject' cannot be empty."* because they have no `subject`). Manage them
   through Graph: `GET`/`DELETE` `https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials[/{id}]`.
+- **Repairing an already-mangled subject (`…@/heads/<branch>`)** — patch it in place via Graph
+  instead of recreating. **On Windows the inline `--body` gets corrupted** (`az rest` returns
+  *"Unable to read JSON request payload"*); write the JSON to a file and pass `--body "@file"`:
+
+  ```powershell
+  $OBJ_ID  = az ad app show --id $APP_ID --query id -o tsv
+  $creds   = (az rest --method GET --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials" | ConvertFrom-Json).value
+  foreach ($b in @("main","audit")) {
+    $c   = $creds | Where-Object { $_.name -eq "gh-$b" }
+    $sub = "repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:ref:refs/heads/$b"
+    @{ subject = $sub } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 -NoNewline fic-patch.json
+    az rest --method PATCH `
+      --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials/$($c.id)" `
+      --headers "Content-Type=application/json" --body "@fic-patch.json"
+  }
+  Remove-Item fic-patch.json
+  # verify each subject is COMPLETE (…@<repoId>:ref:refs/heads/<branch>)
+  (az rest --method GET --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials" | ConvertFrom-Json).value |
+    Select-Object name, subject | Format-Table -AutoSize -Wrap
+  ```
 
 ### 7.3 RBAC on the Foundry resource
 ```powershell
@@ -498,7 +518,7 @@ python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-targ
 | `None of the following secrets are set: COPILOT_GITHUB_TOKEN` | Copilot engine not authenticated | Add `copilot-requests: write` (keyless) or set the PAT secret |
 | `400 The requested model is not supported` | engine model not in the tier/catalog | Use a supported id or the `any` model alias |
 | `model 'auto' is unsupported by this AWF version` | AWF alias not recognised | Use the model-alias format (e.g. `any`, `opus?effort=high`) |
-| `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject | Add a FIC with the exact subject from the run log (§7.2) |
+| `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject (often a mangled `…@/heads/<branch>`) | Add/repair the FIC with the exact subject from the run log — see §7.2 "Repairing an already-mangled subject" |
 | `Continuous access evaluation … TokenCreatedWithOutdatedPolicies` / `argument --id: expected one argument` | stale az token → `$APP_ID` came back empty | Re-auth: `az login --scope https://graph.microsoft.com/.default` (or `az account clear; az login`), verify `$APP_ID`, then re-run |
 | Files "committed" in the run but not in the repo | agent ran `git commit` in the sandbox (discarded) | Rely on `create-pull-request` safe-output; don't `git push` manually |
 | `GitHub Actions is not permitted to create or approve pull requests` (branch pushed, no PR) | repo/org setting disabled | Enable **Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests"** (repo, and org if enforced). Meanwhile open the PR manually from the pushed branch |

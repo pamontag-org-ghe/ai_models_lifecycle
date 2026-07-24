@@ -79,9 +79,14 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
    4. **Your own knowledge** — if none of the above resolves, pick the closest GA model in the
       catalog by **capability and cost** (context window, modality, reasoning tier, price band).
       State the reasoning in the Model Memory note and in the PR body.
+   > **Supportability guard (mandatory):** the chosen substitute **must have its own retirement
+   > date at least 180 days in the future** (or no announced retirement). Reject any candidate
+   > whose retirement is < 180 days away — replacing a retiring model with another short-lived one
+   > is pointless — and move to the next option in the chain. Read each candidate's retirement from
+   > `model-catalog.json` (`.model.deprecation.inference`) and/or the Microsoft Learn schedule.
    > A **missing / null `replacementConfig` is NOT a stop condition.** If the model is within the
    > retirement window you **must** carry a substitute forward — only fall to Gate 2 if the region
-   > catalog contains **no deployable GA model at all** for that capability class.
+   > catalog contains **no deployable GA model at all** that also clears the 180-day window.
 2. **Record the substitute in the Model Memory** — add/update a row in the
    `## Replacements / migration targets` table with `status: planned` (see the `model-memory` skill).
 3. **Ensure the canary Foundry account exists** on the canary subscription (idempotent):
@@ -126,9 +131,10 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
 
 ## Gate 2 — HARD STOP (last resort only)
 - **fail (STOP)** only if a flagged model has **no deployable GA substitute of any kind** — i.e.
-  the region `model-catalog.json` contains no GA model in the same capability class after the full
-  fallback chain (including your own knowledge) → open issue
-  `Phase 2: no deployable substitute found — pipeline stopped` and halt. A missing/null
+  the region `model-catalog.json` contains no GA model in the same capability class **whose own
+  retirement is ≥ 180 days away** after the full fallback chain (including your own knowledge) →
+  open issue `Phase 2: no deployable substitute found — pipeline stopped` and halt. A missing/null
   `replacementConfig` alone is **not** a stop.
 - **pass** if every flagged model has a substitute resolved (from config, docs, family, or reasoned
-  knowledge) **and** its canary deployment exists.
+  knowledge), the substitute clears the **180-day supportability window**, **and** its canary
+  deployment exists.

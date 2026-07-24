@@ -501,6 +501,7 @@ python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-targ
 | `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject | Add a FIC with the exact subject from the run log (§7.2) |
 | `Continuous access evaluation … TokenCreatedWithOutdatedPolicies` / `argument --id: expected one argument` | stale az token → `$APP_ID` came back empty | Re-auth: `az login --scope https://graph.microsoft.com/.default` (or `az account clear; az login`), verify `$APP_ID`, then re-run |
 | Files "committed" in the run but not in the repo | agent ran `git commit` in the sandbox (discarded) | Rely on `create-pull-request` safe-output; don't `git push` manually |
+| `GitHub Actions is not permitted to create or approve pull requests` (branch pushed, no PR) | repo/org setting disabled | Enable **Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests"** (repo, and org if enforced). Meanwhile open the PR manually from the pushed branch |
 | Agent `az` says login unavailable | no Azure session in the sandbox | `azure/login` pre-step + Azure hosts in `network.allowed` (§8.3) |
 
 ---

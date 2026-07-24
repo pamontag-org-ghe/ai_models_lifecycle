@@ -324,20 +324,22 @@ $ORG     = "pamontag-org-ghe"; $REPO = "ai_models_lifecycle"
 $ORG_ID  = gh api "orgs/$ORG"        --jq ".id"
 $REPO_ID = gh api "repos/$ORG/$REPO" --jq ".id"
 
-# 1) remove any existing standard (subject-based) credentials on the app
-az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEach-Object {
-  az ad app federated-credential delete --id $APP_ID --federated-credential-id $_
+# 1) remove any existing credentials via Graph (the CLI can't delete flexible ones)
+$existing = (az rest --method GET `
+  --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials" | ConvertFrom-Json).value
+foreach ($c in $existing) {
+  az rest --method DELETE --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials/$($c.id)"
 }
 
-# 2) create ONE flexible credential (matches EVERY branch) via Microsoft Graph
+# 2) create ONE flexible credential (matches EVERY branch) via Microsoft Graph.
+#    NB: wrap vars in ${ } — PowerShell would otherwise read "$REPO_ID:ref" as a drive-scoped
+#    variable and MANGLE the expression (producing a credential that never matches).
+$expr = "claims['sub'] matches 'repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:ref:refs/heads/*'"
 @{
   name = "gh-all-branches"
   issuer = "https://token.actions.githubusercontent.com"
   audiences = @("api://AzureADTokenExchange")
-  claimsMatchingExpression = @{
-    value = "claims['sub'] matches 'repo:$ORG@$ORG_ID/$REPO@$REPO_ID:ref:refs/heads/*'"
-    languageVersion = 1
-  }
+  claimsMatchingExpression = @{ value = $expr; languageVersion = 1 }
 } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 fic-flex.json
 
 az rest --method POST `
@@ -361,6 +363,9 @@ Remove-Item fic-flex.json
   (`az rest --method GET --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials"`),
   wait a couple of minutes, or fall back to **one standard subject credential per branch** — the
   most reliable option: reuse the §7.2 block, changing only the trailing `:ref:refs/heads/<branch>`.
+- **PowerShell gotcha:** always wrap the ID variables in `${ }` before a `:` (e.g. `${REPO_ID}:ref`).
+  Otherwise PowerShell parses `$REPO_ID:ref` as a drive-scoped variable and silently produces a
+  broken subject/expression like `…ai_models_lifecycle@/heads/*` — the #1 cause of `AADSTS7002131`.
 - **The Azure CLI can't list or delete flexible FICs** (`az ad app federated-credential list/delete`
   fails with *"Property 'subject' cannot be empty."* because they have no `subject`). Manage them
   through Graph: `GET`/`DELETE` `https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials[/{id}]`.

@@ -22,7 +22,7 @@ def _uri(path):
 
 def load_icons():
     return {
-        "foundry":     _uri(_find("10162-icon-service-Cognitive-Services")),
+        "foundry":     _uri(_find("035746832-icon-service-AI-Foundry")),
         "openai":      _uri(_find("03438-icon-service-Azure-OpenAI")),
         "ml":          _uri(_find("10166-icon-service-Machine-Learning")),
         "apim":        _uri(_find("10042-icon-service-API-Management-Services")),

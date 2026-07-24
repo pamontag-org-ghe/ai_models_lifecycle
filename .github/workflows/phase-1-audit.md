@@ -9,6 +9,8 @@ permissions:
 engine:
   id: copilot
   model: any
+checkout:
+  fetch-depth: 0          # full history so origin/<base> is available for gh-aw merge-base patch generation
 steps:
   - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
     uses: azure/login@v2

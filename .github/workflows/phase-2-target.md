@@ -14,6 +14,8 @@ permissions:
 engine:
   id: copilot
   model: any
+checkout:
+  fetch-depth: 0          # full history so origin/<base> is available for gh-aw merge-base patch generation
 env:
   # Share the az CLI session (written by azure/login) with the agent sandbox so the
   # agent can run management-plane `az` provisioning commands within the run.

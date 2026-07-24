@@ -28,6 +28,7 @@ safe-outputs:
   add-comment:
   create-pull-request:
     draft: true
+    base-branch: ${{ github.ref_name }}   # target the branch the workflow was dispatched from
 tools:
   bash: [":*"]
 ---

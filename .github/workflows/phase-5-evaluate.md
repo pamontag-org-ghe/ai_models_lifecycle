@@ -28,7 +28,9 @@ safe-outputs:
   add-comment:
   create-pull-request:
     draft: true
-    base-branch: audit   # integration branch the pipeline runs on
+    allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
+      - audit
+      - main
 tools:
   bash: [":*"]
 ---
@@ -93,3 +95,6 @@ merges quality scores, operational KPIs and cost into one artifact.
 report file(s) under `reports/`, you **MUST** invoke the **`create-pull-request` safe-output** to
 persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is
 saved. Do **not** run `git commit`/`git push` yourself (a sandbox commit is discarded).
+Set the PR **base** to the branch this workflow is running on — read it with
+`git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value as
+the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `audit`.

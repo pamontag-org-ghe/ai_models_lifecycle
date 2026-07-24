@@ -34,7 +34,9 @@ safe-outputs:
   create-issue:
   create-pull-request:
     draft: true
-    base-branch: audit   # integration branch the pipeline runs on
+    allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
+      - audit
+      - main
 tools:
   bash: [":*"]
   github:
@@ -87,6 +89,11 @@ file is needed**. (A run-local `models_flagged.json` summary may be written for 
 > (title `Phase 1: update AI Model Memory`, targeting the branch you were dispatched from). Even
 > if the memory looks already up to date, still emit the `create-pull-request` output so the run
 > produces a reviewable artifact.
+>
+> **PR base branch:** set the pull request **base** to the branch this workflow is running on —
+> read it with `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` environment variable)
+> and pass that exact value as the `base` of the `create-pull-request` output (allowed: `audit`,
+> `main`). If it cannot be determined, fall back to `audit`.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

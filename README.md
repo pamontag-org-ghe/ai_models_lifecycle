@@ -277,14 +277,18 @@ repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/ma
 ```
 
 > **Where do the numeric IDs (`@244688864` / `@1309945646`) come from?** They are the GitHub
-> **org** and **repository** database IDs, injected into the OIDC `sub` claim on GitHub Enterprise
-> Cloud **with data residency**. You don't invent them — read the **exact** value from a run:
-> open the failing/attempted run → the **`Azure login (OIDC …)`** step → **"Federated token
-> details" → `subject claim`**, e.g.
-> `subject claim - repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main`.
-> The same string appears in the **`AADSTS700213`** error as *"presented assertion subject"*.
-> Copy that subject verbatim into the credential (only the trailing `:ref:refs/heads/<branch>` part
-> changes per branch).
+> **org** and **repository** database IDs. You do **not** need a failed run — fetch them anytime
+> from the REST API:
+>
+> ```powershell
+> gh api orgs/pamontag-org-ghe --jq .id                        # org id  -> 244688864
+> gh api repos/pamontag-org-ghe/ai_models_lifecycle --jq .id   # repo id -> 1309945646
+> ```
+>
+> They are **also** visible in any run under **`Azure login (OIDC …)` → "Federated token details"
+> → `subject claim`**, and in the `AADSTS700213` error as *"presented assertion subject"* — but the
+> API is the reliable way to get them without triggering a run. Only the trailing
+> `:ref:refs/heads/<branch>` part changes per branch.
 
 ```powershell
 @'
@@ -310,7 +314,12 @@ Instead of one credential per branch, use a single **flexible federated identity
 coexist on the same app, so remove the subject-based ones first, then create the flexible one:
 
 ```powershell
-$APP_ID = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+$APP_ID  = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+$ORG     = "pamontag-org-ghe"; $REPO = "ai_models_lifecycle"
+
+# fetch the org/repo database IDs from the GitHub API (no failed run needed)
+$ORG_ID  = gh api "orgs/$ORG"        --jq ".id"
+$REPO_ID = gh api "repos/$ORG/$REPO" --jq ".id"
 
 # 1) remove any existing standard (subject-based) credentials on the app
 az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEach-Object {
@@ -318,17 +327,15 @@ az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEac
 }
 
 # 2) create ONE flexible credential that matches EVERY branch
-@'
+$expr = "claims['sub'] matches 'repo:$ORG@$ORG_ID/$REPO@$REPO_ID:ref:refs/heads/*'"
+@"
 {
-  "name": "gh-all-branches",
-  "issuer": "https://token.actions.githubusercontent.com",
-  "audiences": ["api://AzureADTokenExchange"],
-  "claimsMatchingExpression": {
-    "value": "claims['sub'] matches 'repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/*'",
-    "languageVersion": 1
-  }
+  ""name"": ""gh-all-branches"",
+  ""issuer"": ""https://token.actions.githubusercontent.com"",
+  ""audiences"": [""api://AzureADTokenExchange""],
+  ""claimsMatchingExpression"": { ""value"": ""$expr"", ""languageVersion"": 1 }
 }
-'@ | Set-Content -Encoding utf8 fic-flex.json
+"@ | Set-Content -Encoding utf8 fic-flex.json
 
 az ad app federated-credential create --id $APP_ID --parameters "@fic-flex.json"
 Remove-Item fic-flex.json

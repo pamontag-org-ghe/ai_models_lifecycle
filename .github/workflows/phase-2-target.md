@@ -115,17 +115,16 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
    `status: canary-deployed` in the `## Replacements / migration targets` table.
 
 ## Output & persistence
-- **Required final step:** after editing `model-lifecycle/memory/ai-models.md`, you **MUST**
-  invoke the **`create-pull-request` safe-output** to persist it. Writing the file alone does
-  **not** open a PR — the run reports `noop` and nothing is saved. Always finish by requesting the
-  pull request, even if the memory looks already up to date.
-- **Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` /
-  `git add` / `git commit` / `git push` / `git rm`. Just leave your edited file(s) in the working
-  tree; gh-aw builds the branch, commit and PR from those changes. If you create a branch or commit
-  yourself, gh-aw pins the base to your own `HEAD` and the PR fails with *"No commits were found"*.
-- **PR base branch:** pass the value of the `GITHUB_REF_NAME` env var (e.g. `audit` or `main`) as
-  the `base` (allowed: `audit`, `main`). Do **NOT** derive it from `git`. If `GITHUB_REF_NAME` is
-  empty, fall back to `main`.
+- **Persistence — follow these steps EXACTLY:**
+  1. Edit `model-lifecycle/memory/ai-models.md`.
+  2. **Commit on the branch already checked out:** `git add -A && git commit -m "Phase 2: record replacement and canary"`.
+     Do **NOT** create or switch branches (no `git checkout -b` / `git switch -c` / `git branch`)
+     and do **NOT** `git push`. gh-aw builds the PR patch from commits on the **checked-out** branch;
+     committing on a NEW branch (or not committing) → no new commits → PR fails with
+     *"No commits were found"*.
+  3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
+  4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back
+     to `main` if empty). Do **NOT** derive base from `git`.
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.

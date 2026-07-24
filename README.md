@@ -451,6 +451,7 @@ python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-targ
 | `400 The requested model is not supported` | engine model not in the tier/catalog | Use a supported id or the `any` model alias |
 | `model 'auto' is unsupported by this AWF version` | AWF alias not recognised | Use the model-alias format (e.g. `any`, `opus?effort=high`) |
 | `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject | Add a FIC with the exact subject from the run log (§7.2) |
+| `Continuous access evaluation … TokenCreatedWithOutdatedPolicies` / `argument --id: expected one argument` | stale az token → `$APP_ID` came back empty | Re-auth: `az login --scope https://graph.microsoft.com/.default` (or `az account clear; az login`), verify `$APP_ID`, then re-run |
 | Files "committed" in the run but not in the repo | agent ran `git commit` in the sandbox (discarded) | Rely on `create-pull-request` safe-output; don't `git push` manually |
 | Agent `az` says login unavailable | no Azure session in the sandbox | `azure/login` pre-step + Azure hosts in `network.allowed` (§8.3) |
 

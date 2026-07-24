@@ -341,10 +341,13 @@ az ad app federated-credential list --id $APP_ID --query "[].id" -o tsv | ForEac
 } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 fic-flex.json
 
 az rest --method POST `
-  --url "https://graph.microsoft.com/v1.0/applications/$OBJ_ID/federatedIdentityCredentials" `
+  --url "https://graph.microsoft.com/beta/applications/$OBJ_ID/federatedIdentityCredentials" `
   --headers "Content-Type=application/json" --body "@fic-flex.json"
 Remove-Item fic-flex.json
 ```
+
+> Use the **`beta`** Graph endpoint: flexible credentials (`claimsMatchingExpression`) are not on
+> `v1.0` yet — `v1.0` returns *"Property 'subject' cannot be empty."*
 
 - The `*` in the pattern matches any branch name (including `feature/x`).
 - To **also** cover pull-request and environment runs, broaden the pattern to

@@ -93,10 +93,13 @@ merges quality scores, operational KPIs and cost into one artifact.
 ## Output & persistence
 `reports/eval-<date>.md`, accessible to stakeholders. **Required final step:** after writing the
 report file(s) under `reports/`, you **MUST** invoke the **`create-pull-request` safe-output** to
-persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is
-saved. Do **not** run `git commit`/`git push` yourself (a sandbox commit is discarded).
-Set the PR **base** to the branch this workflow was **dispatched from** — the value of the
-`GITHUB_REF_NAME` env var (e.g. `audit` or `main`); pass it as the `base` (allowed: `audit`,
-`main`). Do **NOT** use `git rev-parse --abbrev-ref HEAD` — if you created a feature branch for
-your edits, `HEAD` is that branch and base == head makes the PR fail (*"No commits were found"*).
-If `GITHUB_REF_NAME` is empty, fall back to `main`.
+persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is saved.
+
+**Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` / `git add` /
+`git commit` / `git push` / `git rm`. Just leave your report file(s) in the working tree; gh-aw
+builds the branch, commit and PR from those changes. If you create a branch or commit yourself,
+gh-aw pins the base to your own `HEAD` and the PR fails with *"No commits were found"*.
+
+**PR base branch:** pass the value of the `GITHUB_REF_NAME` env var (e.g. `audit` or `main`) as the
+`base` (allowed: `audit`, `main`). Do **NOT** derive it from `git`. If `GITHUB_REF_NAME` is empty,
+fall back to `main`.

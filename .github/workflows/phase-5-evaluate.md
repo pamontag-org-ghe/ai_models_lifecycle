@@ -91,15 +91,13 @@ merges quality scores, operational KPIs and cost into one artifact.
 - **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking the report; halt.
 
 ## Output & persistence
-`reports/eval-<date>.md`, accessible to stakeholders. **Required final step:** after writing the
-report file(s) under `reports/`, you **MUST** invoke the **`create-pull-request` safe-output** to
-persist them. Writing files alone does **not** open a PR — the run reports `noop` and nothing is saved.
-
-**Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` / `git add` /
-`git commit` / `git push` / `git rm`. Just leave your report file(s) in the working tree; gh-aw
-builds the branch, commit and PR from those changes. If you create a branch or commit yourself,
-gh-aw pins the base to your own `HEAD` and the PR fails with *"No commits were found"*.
-
-**PR base branch:** pass the value of the `GITHUB_REF_NAME` env var (e.g. `audit` or `main`) as the
-`base` (allowed: `audit`, `main`). Do **NOT** derive it from `git`. If `GITHUB_REF_NAME` is empty,
-fall back to `main`.
+`reports/eval-<date>.md`, accessible to stakeholders. **Follow these steps EXACTLY:**
+1. Write the report file(s) under `reports/`.
+2. **Commit on the branch already checked out:** `git add -A && git commit -m "Phase 5: evaluation report"`.
+   Do **NOT** create or switch branches (no `git checkout -b` / `git switch -c` / `git branch`) and
+   do **NOT** `git push`. gh-aw builds the PR patch from commits on the **checked-out** branch;
+   committing on a NEW branch (or not committing) → no new commits → PR fails with
+   *"No commits were found"*.
+3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
+4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back to
+   `main` if empty). Do **NOT** derive base from `git`.

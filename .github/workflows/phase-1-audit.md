@@ -81,22 +81,18 @@ conflict). Models within the retirement window are simply the rows whose **retir
 is < 120 days away — the memory table itself carries that, so **no cross-run `models_flagged.json`
 file is needed**. (A run-local `models_flagged.json` summary may be written for the logs only.)
 
-> **Persistence — required final step:** after editing `model-lifecycle/memory/ai-models.md`
-> in the workspace, you **MUST** invoke the **`create-pull-request` safe-output** to persist it.
-> Writing the file alone does **not** open a PR — the run will report `noop` and nothing is saved.
-> Always finish by requesting the pull request (title `Phase 1: update AI Model Memory`). Even if
-> the memory looks already up to date, still emit the `create-pull-request` output so the run
-> produces a reviewable artifact.
->
-> **Do NOT run any git command** — no `git checkout -b` / `git switch -c` / `git branch` /
-> `git add` / `git commit` / `git push` / `git rm`. Just leave your edited file(s) in the working
-> tree; gh-aw builds the branch, commit and PR from those changes. If you create a branch or
-> commit yourself, gh-aw pins the base to your own `HEAD` and the PR fails with
-> *"No commits were found"*.
->
-> **PR base branch:** pass the value of the `GITHUB_REF_NAME` environment variable (e.g. `audit`
-> or `main`) as the `base` of the `create-pull-request` output (allowed: `audit`, `main`). Do
-> **NOT** derive it from `git`. If `GITHUB_REF_NAME` is empty, fall back to `main`.
+> **Persistence — how to open the PR (follow these steps EXACTLY):**
+> 1. Edit `model-lifecycle/memory/ai-models.md` in the workspace.
+> 2. **Commit on the branch that is already checked out:**
+>    `git add -A && git commit -m "Phase 1: update AI Model Memory"`.
+>    Do **NOT** create or switch branches (no `git checkout -b` / `git switch -c` / `git branch`)
+>    and do **NOT** `git push`. gh-aw generates the PR patch from the commits on the **checked-out**
+>    branch; committing on a NEW branch (or not committing at all) leaves it with no new commits and
+>    the PR fails with *"No commits were found"*.
+> 3. Invoke the **`create-pull-request` safe-output** — mandatory. Editing/committing without it
+>    reports `noop` and nothing is saved. Emit it even if the memory looks already up to date.
+> 4. For the PR **`base`**, pass the value of the `GITHUB_REF_NAME` environment variable (allowed:
+>    `audit`, `main`; fall back to `main` if empty). Do **NOT** derive base from `git`.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

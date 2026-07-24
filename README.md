@@ -290,17 +290,29 @@ repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/ma
 > API is the reliable way to get them without triggering a run. Only the trailing
 > `:ref:refs/heads/<branch>` part changes per branch.
 
+Create one standard credential **per branch** you run the pipeline from — loop over the set:
+
 ```powershell
-@'
-{
-  "name": "gh-main",
-  "issuer": "https://token.actions.githubusercontent.com",
-  "subject": "repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:ref:refs/heads/main",
-  "audiences": ["api://AzureADTokenExchange"]
+$APP_ID  = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+$ORG     = "pamontag-org-ghe"; $REPO = "ai_models_lifecycle"
+$ORG_ID  = gh api "orgs/$ORG"        --jq ".id"     # e.g. 244688864
+$REPO_ID = gh api "repos/$ORG/$REPO" --jq ".id"     # e.g. 1309945646
+
+# the branches the pipeline is dispatched from
+$BRANCHES = @("main", "audit")
+
+foreach ($b in $BRANCHES) {
+  # NB: wrap the IDs in ${ } before ':' — avoids PowerShell drive-scope mangling
+  $sub = "repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:ref:refs/heads/$b"
+  @{ name = "gh-$b"; issuer = "https://token.actions.githubusercontent.com"
+     subject = $sub; audiences = @("api://AzureADTokenExchange") } |
+    ConvertTo-Json | Set-Content -Encoding utf8 fic.json
+  az ad app federated-credential create --id $APP_ID --parameters "@fic.json"
 }
-'@ | Set-Content -Encoding utf8 fic-main.json
-az ad app federated-credential create --id $APP_ID --parameters "@fic-main.json"
-Remove-Item fic-main.json
+Remove-Item fic.json
+
+# verify — each subject must be COMPLETE (…@<repoId>:ref:refs/heads/<branch>)
+az ad app federated-credential list --id $APP_ID --query "[].{name:name,subject:subject}" -o table
 ```
 > Add one credential per subject you use (branches, `pull_request`, environments), **or** create
 > a single *flexible* federated credential with a claims-matching expression (below). If login

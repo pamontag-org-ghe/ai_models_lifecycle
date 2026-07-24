@@ -64,7 +64,7 @@ python -m pytest -q            # run the project's tests
   commit is discarded); the `git switch -c` above is only to organise your edits.
   Set the PR **base** to the branch this workflow is running on — read it with
   `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value
-  as the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `audit`.
+  as the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `main`.
 
 ## Gate 3
 - **pass** if: (a) `refactor_required == false` and code is confirmed compatible, **or**

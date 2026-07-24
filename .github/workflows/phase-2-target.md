@@ -107,7 +107,7 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
   up to date. **Do not** run `git commit`/`git push` yourself — a sandbox commit is discarded.
   Set the PR **base** to the branch this workflow is running on — read it with
   `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value
-  as the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `audit`.
+  as the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `main`.
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.

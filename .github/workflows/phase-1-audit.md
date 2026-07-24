@@ -93,7 +93,7 @@ file is needed**. (A run-local `models_flagged.json` summary may be written for 
 > **PR base branch:** set the pull request **base** to the branch this workflow is running on —
 > read it with `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` environment variable)
 > and pass that exact value as the `base` of the `create-pull-request` output (allowed: `audit`,
-> `main`). If it cannot be determined, fall back to `audit`.
+> `main`). If it cannot be determined, fall back to `main`.
 
 ## Gate 1
 - **pass** if the Model Memory is present/updated **and** ≥1 model is resolved **from an actual code call site**.

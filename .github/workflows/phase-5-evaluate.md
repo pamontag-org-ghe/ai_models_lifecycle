@@ -97,4 +97,4 @@ persist them. Writing files alone does **not** open a PR — the run reports `no
 saved. Do **not** run `git commit`/`git push` yourself (a sandbox commit is discarded).
 Set the PR **base** to the branch this workflow is running on — read it with
 `git rev-parse --abbrev-ref HEAD` (or the `GITHUB_REF_NAME` env var) and pass that exact value as
-the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `audit`.
+the `base` (allowed: `audit`, `main`); if it cannot be determined, fall back to `main`.

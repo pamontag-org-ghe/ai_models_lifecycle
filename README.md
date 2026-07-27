@@ -319,6 +319,36 @@ az ad app federated-credential list --id $APP_ID --query "[].{name:name,subject:
 > fails with **`AADSTS700213`**, the presented subject doesn't match any credential — copy the
 > exact subject from the failing run's log and add it.
 
+#### Also required for **phase chaining**: a `pull_request` credential
+
+The phases chain on **PR merge** (see §… phase hand-off): each phase runs `on: pull_request:
+[closed]`. For a **`pull_request` event** GitHub issues a **fixed** OIDC subject that ends in
+`:pull_request` (never `:ref:refs/heads/<branch>`), so the branch credentials above do **not**
+match — chained runs fail `azure/login` with `AADSTS700213` until you add this one credential
+(it covers **every** chained phase, 2→6):
+
+```powershell
+$APP_ID  = az ad app list --display-name "ai-models-lifecycle-oidc" --query "[0].appId" -o tsv
+$ORG     = "pamontag-org-ghe"; $REPO = "ai_models_lifecycle"
+$ORG_ID  = gh api "orgs/$ORG"        --jq ".id"     # 244688864
+$REPO_ID = gh api "repos/$ORG/$REPO" --jq ".id"     # 1309945646
+
+$sub = "repo:${ORG}@${ORG_ID}/${REPO}@${REPO_ID}:pull_request"   # NB: ends in :pull_request
+@{ name = "gh-pull-request"; issuer = "https://token.actions.githubusercontent.com"
+   subject = $sub; audiences = @("api://AzureADTokenExchange") } |
+  ConvertTo-Json | Set-Content -Encoding utf8 fic-pr.json
+az ad app federated-credential create --id $APP_ID --parameters "@fic-pr.json"
+Remove-Item fic-pr.json
+```
+> Creating/updating federated credentials needs directory write rights on the app registration.
+> If you get **`Insufficient privileges to complete the operation`** (or a stale-token
+> `TokenCreatedWithOutdatedPolicies`), refresh first: `az account clear; az login --use-device-code`,
+> then retry — or add the credential from the **Portal** (App registration → *Certificates &
+> secrets* → *Federated credentials* → *Add* → **Other issuer**, Issuer
+> `https://token.actions.githubusercontent.com`, **Explicit subject identifier** =
+> `repo:pamontag-org-ghe@244688864/ai_models_lifecycle@1309945646:pull_request`, Audience
+> `api://AzureADTokenExchange`).
+
 #### Cover **all branches** with one *flexible* federated credential
 
 Instead of one credential per branch, use a single **flexible federated identity credential**
@@ -518,7 +548,7 @@ python -m eval.run_parallel_eval --current gpt-4.1-gs --candidate <resolved-targ
 | `None of the following secrets are set: COPILOT_GITHUB_TOKEN` | Copilot engine not authenticated | Add `copilot-requests: write` (keyless) or set the PAT secret |
 | `400 The requested model is not supported` | engine model not in the tier/catalog | Use a supported id or the `any` model alias |
 | `model 'auto' is unsupported by this AWF version` | AWF alias not recognised | Use the model-alias format (e.g. `any`, `opus?effort=high`) |
-| `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject (often a mangled `…@/heads/<branch>`) | Add/repair the FIC with the exact subject from the run log — see §7.2 "Repairing an already-mangled subject" |
+| `AADSTS700213: No matching federated identity record` | FIC subject ≠ presented subject — e.g. a mangled `…@/heads/<branch>`, or a **`pull_request`-triggered (chained) run** whose subject ends in `:pull_request` (no branch FIC matches) | Add/repair the FIC with the exact subject from the run log. For chained (PR-merge) runs add the **`:pull_request`** credential — see §7.2 "Also required for phase chaining" |
 | `Continuous access evaluation … TokenCreatedWithOutdatedPolicies` / `argument --id: expected one argument` | stale az token → `$APP_ID` came back empty | Re-auth: `az login --scope https://graph.microsoft.com/.default` (or `az account clear; az login`), verify `$APP_ID`, then re-run |
 | Files "committed" in the run but not in the repo | agent ran `git commit` in the sandbox (discarded) | Rely on `create-pull-request` safe-output; don't `git push` manually |
 | `GitHub Actions is not permitted to create or approve pull requests` (branch pushed, no PR) | repo/org setting disabled | Enable **Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests"** (repo, and org if enforced). Meanwhile open the PR manually from the pushed branch |

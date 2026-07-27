@@ -14,6 +14,9 @@ permissions:
 engine:
   id: copilot
   model: any
+env:
+  AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_CORE_COLLECT_TELEMETRY: "false"
 steps:
   - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
     uses: azure/login@v2

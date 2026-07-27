@@ -11,6 +11,11 @@ permissions:
 engine:
   id: copilot
   model: any
+env:
+  AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_CORE_COLLECT_TELEMETRY: "false"
+  AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}
+  USE_FOUNDRY_EVALUATION: ${{ vars.USE_FOUNDRY_EVALUATION }}
 steps:
   - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
     uses: azure/login@v2
@@ -25,6 +30,8 @@ network:
     - login.microsoft.com
     - management.azure.com
     - msfoundryswctl.services.ai.azure.com
+    - msfoundryswctl.cognitiveservices.azure.com   # Foundry data-plane (smoke eval)
+    - python
 safe-outputs:
   create-issue:
   add-comment:
@@ -45,9 +52,16 @@ the old deployment once clean.
 az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
   --api-id "$APIM_API_ID" --set 'properties.value=@cutover-policy.xml'
 
-# 2) post-switch smoke run over the golden set (reuses the real eval harness)
-python -m eval.run_parallel_eval --current "$TARGET_MODEL" \
-  --candidate "$TARGET_MODEL" --limit 25 --report reports/cutover-smoke.md
+# 2) post-switch smoke run over the golden set (generic harness: the repo's if present,
+#    otherwise the one shipped in the genai-eval-harness skill). $TARGET_MODEL, its endpoint
+#    and the judge are read from the Model Memory + kpi.yml.
+HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
+python -m pip install -q openai azure-identity azure-ai-evaluation pyyaml
+python "$HARNESS" --golden eval/golden_dataset.jsonl \
+  --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
+  --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \
+  --judge "$JUDGE_DEPLOYMENT" --use-foundry "${USE_FOUNDRY_EVALUATION:-true}" \
+  --limit 25 --report model-lifecycle/reports/cutover-smoke.md
 
 # 3) decommission the retired deployment after the grace period (only if verify passed)
 az cognitiveservices account deployment delete \

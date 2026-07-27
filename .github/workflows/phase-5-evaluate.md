@@ -11,8 +11,15 @@ engine:
   model: any
 checkout:
   fetch-depth: 0          # full history so origin/<base> is available for gh-aw merge-base patch generation
+env:
+  # Share the az session with the agent sandbox (keyless model + cost calls via DefaultAzureCredential)
+  AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_CORE_COLLECT_TELEMETRY: "false"
+  AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}     # current model data-plane endpoint
+  AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
+  USE_FOUNDRY_EVALUATION: ${{ vars.USE_FOUNDRY_EVALUATION }}     # default 'true' (Azure AI Foundry Evaluation)
 steps:
-  - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
+  - name: Azure login (OIDC → shared az session)
     uses: azure/login@v2
     with:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -25,6 +32,8 @@ network:
     - login.microsoft.com
     - management.azure.com
     - msfoundryswctl.services.ai.azure.com
+    - msfoundryswctl.cognitiveservices.azure.com   # current + canary Foundry data-plane
+    - python        # PyPI: openai, azure-identity, azure-ai-evaluation, pyyaml
 safe-outputs:
   create-issue:
   add-comment:
@@ -33,76 +42,76 @@ safe-outputs:
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
+    allowed-files:                # Phase 5 only writes the evaluation report
+      - "model-lifecycle/**"
 tools:
   bash: [":*"]
 ---
 
 # Phase 5 — Evaluate
 
-**Goal:** **parallel old vs new → generate dataset → evaluate → commit reports.** Run the
-**current** and **candidate (canary)** models in parallel over the Golden Set, score them with an
-LLM-as-a-judge, capture the operational KPIs, and commit a Markdown report with deltas and any
-regressions.
+**Goal:** run the **current** and **candidate (canary)** models **in parallel** over the Golden
+Set, score output quality, capture operational KPIs, and commit a Markdown evaluation report with
+deltas and any regressions. The pipeline is **generic** — nothing here is app-specific.
 
-> Use the **`aoai-migration-evaluation`** skill for the evaluation methodology (A/B comparison,
-> LLM-as-Judge, RAG/tool-calling/classification metrics, regression thresholds, go/no-go).
+> Use the **`aoai-migration-evaluation`** skill for methodology and the **`genai-eval-harness`**
+> skill for the reusable, application-agnostic scripts.
 
-## Evaluation harness (pluggable)
-Use any of these interchangeably — the pipeline is harness-agnostic:
-**Azure AI Foundry Evaluation SDK · Promptflow · DeepEval · Ragas · OpenAI Evals · LangSmith**.
-The example below uses the Foundry Evaluation SDK. The **LLM judge** is a **GPT-5.x** deployment
-(`config/kpi.yml → judge.deployment_name`).
+## Inputs (all resolved at runtime — no hard-coding)
+- **Models come from the Model Memory** (`model-lifecycle/memory/ai-models.md` →
+  `## Replacements / migration targets`): the **current** model, the **substitute/candidate**
+  deployment, and its **canary endpoint**. The current model's endpoint is `AZURE_FOUNDRY_ENDPOINT`.
+- **Golden set:** `eval/golden_dataset.jsonl` (Phase 4).
+- **Thresholds & judge:** `.github/workflows/lifecycle/config/kpi.yml` (`judge.deployment_name`
+  is a GPT-5.x model).
 
-## KPI measurement services (Microsoft)
-Each KPI is measured with a dedicated Azure service and folded into the report:
+## Evaluation — prefer Azure AI Foundry Evaluation
+The evaluator is **Azure AI Foundry Evaluation** by default (repo variable `USE_FOUNDRY_EVALUATION`,
+default `true`), using the **canary Foundry** as the evaluation resource and the GPT-5.x **judge**
+for Groundedness / Relevance / Coherence / Fluency. If `azure-ai-evaluation` is unavailable the
+harness falls back to a built-in LLM-as-judge so the run still produces a report.
 
-| KPI | Measurement | Azure service |
-|-----|-------------|---------------|
-| Latency & Throughput | custom telemetry metrics | **Azure Monitor** |
-| Load & Capacity | load testing, concurrency simulations | **Azure Load Testing** |
-| Output Quality | automated evaluation frameworks (LLM-judge GPT-5.x) | **Azure AI Foundry Evaluations** |
-| Cost per Token | financial analysis | **Azure Cost Management** |
-
-## Commands
+Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
+the `genai-eval-harness` skill** (no app code required):
 ```bash
-az login --service-principal --federated-token "$ACTIONS_ID_TOKEN" \
-  --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID"
+python -m pip install -q openai azure-identity azure-ai-evaluation pyyaml
 
-# 1) run current ($MODEL_NAME) vs candidate ($TARGET_MODEL, resolved in Phase 2) over the
-#    same golden set (quality) with the GPT-5.x LLM-judge; thresholds in config/kpi.yml
-python -m eval.run_parallel_eval \
+# Read from the Model Memory (## Replacements / migration targets) + kpi.yml, then export:
+#   MODEL_NAME           = current model            CANDIDATE_DEPLOYMENT = substitute deployment
+#   CANDIDATE_ENDPOINT   = canary endpoint          JUDGE_DEPLOYMENT     = kpi.yml judge.deployment_name
+
+HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
+COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/genai-eval-harness/scripts/cost_report.py"
+REPORT="model-lifecycle/reports/eval-$(date -u +%F).md"
+
+python "$HARNESS" \
   --golden eval/golden_dataset.jsonl \
-  --current  "$MODEL_NAME" \
-  --candidate "$TARGET_MODEL" \
-  --report reports/eval-$(date +%F).md
+  --current   "$MODEL_NAME"           --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
+  --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
+  --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
+  --use-foundry "${USE_FOUNDRY_EVALUATION:-true}" --report "$REPORT"
 
-# 2) Load & Capacity — concurrency simulation via Azure Load Testing
-az load test-run create --test-id model-canary-load \
-  --load-test-resource "$LOAD_TEST_RESOURCE" --description "candidate capacity check"
-
-# 3) Cost per Token — pull candidate spend via Azure Cost Management
-python ops/cost_report.py --scope "$AZURE_CANARY_SUBSCRIPTION_ID" \
-  --deployment "$CANDIDATE_DEPLOYMENT" --append reports/eval-$(date +%F).md
-
-# NOTE: do NOT git commit/push from the sandbox (it is discarded). Just write the report
-# file(s) under reports/ — the create-pull-request safe-output persists them (see below).
+# Cost per token — Azure Cost Management (candidate spend)
+python "$COST" --subscription "$AZURE_CANARY_SUBSCRIPTION_ID" \
+  --deployment "$CANDIDATE_DEPLOYMENT" --append "$REPORT"
 ```
-
-Latency/throughput come from **Azure Monitor** custom metrics emitted during the run; the report
-merges quality scores, operational KPIs and cost into one artifact.
+Latency / throughput are captured by the harness per call (**Azure Monitor** also records them
+live). The report merges quality, operational KPIs and cost into one Markdown artifact under
+`model-lifecycle/reports/`.
 
 ## Gate 5
-- **pass** if the regression gate in `config/kpi.yml` passes (`allowed_failures: 0`) **and** the required human approval is recorded.
-- **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking the report; halt.
+- **pass** if the harness's regression gate (`config/kpi.yml`, `allowed_failures: 0`) passes **and**
+  the required human approval is recorded.
+- **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking
+  the report; halt.
 
 ## Output & persistence
-`reports/eval-<date>.md`, accessible to stakeholders. **Follow these steps EXACTLY:**
-1. Write the report file(s) under `reports/`.
-2. **Commit on the branch already checked out:** `git add -A && git commit -m "Phase 5: evaluation report"`.
-   Do **NOT** create or switch branches (no `git checkout -b` / `git switch -c` / `git branch`) and
-   do **NOT** `git push`. gh-aw builds the PR patch from commits on the **checked-out** branch;
-   committing on a NEW branch (or not committing) → no new commits → PR fails with
-   *"No commits were found"*.
+`model-lifecycle/reports/eval-<date>.md`, accessible to stakeholders. Persist it EXACTLY as the
+other phases:
+1. Write the report under `model-lifecycle/reports/`.
+2. **Commit on the checked-out branch:** `git add -A && git commit -m "Phase 5: evaluation report"`
+   — no `git checkout -b` / `git switch -c` / `git branch`, no `git push`. (The shared `.azure/`
+   session is gitignored and must not be committed.)
 3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
-4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back to
-   `main` if empty). Do **NOT** derive base from `git`.
+4. For the PR **`base`**, pass `GITHUB_REF_NAME` (allowed `audit`/`main`, fallback `main`). Do
+   **NOT** derive base from `git`.

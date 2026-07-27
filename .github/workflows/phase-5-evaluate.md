@@ -91,17 +91,23 @@ The harness works in **two stages**:
 2. **Evaluate** — send each JSONL to Foundry `evaluate(data=...)` (or the LLM-judge fallback),
    aggregate scores, compare current vs candidate, apply the `kpi.yml` regression gate.
 
-**Breaking-change APIs (important).** If the current and substitute models are called differently
-(v1 API, `max_completion_tokens`, `reasoning_effort`, `system`→`developer`, structured output,
-tool calling), do **not** force a single call shape — invoke each model through the code that is
-correct for it:
-- **current** → the original app's answering path;
-- **candidate** → the **Phase-3 `*_modernized/`** app (already migrated to the substitute).
+**Breaking-change APIs (important).** The harness's **built-in REST caller already adapts per model
+family** — it uses the modern v1/`preview` client and maps `system`→`developer` for reasoning
+families (gpt-5 / o-series), and it sends **no** `temperature`/`max_tokens`, so it works for both
+`gpt-4.x` and `gpt-5`/o-series **without any custom runner**. **Default to it: omit
+`--current-cmd`/`--candidate-cmd`.**
 
-Pass these to the harness via `--current-cmd` / `--candidate-cmd`. **If such a runner doesn't
-exist, generate a tiny one on the fly** honouring the runner contract (reads `GOLDEN`/`MODEL`/
-`ENDPOINT`, writes `{"id","response"}` JSONL to `OUT`) — see the `genai-eval-harness` skill. When
-there are **no** breaking changes, omit the runners and the built-in keyless REST caller is used.
+> ⚠️ **Do NOT hand-write a candidate runner that copies the current model's call shape.** A
+> gpt-4.1-style call (`max_tokens`, custom `temperature`, `system` role) sent to **gpt-5** returns
+> HTTP 400 / empty content — that is exactly what produced 9/10 candidate errors and bogus ~0
+> scores in a prior run. If you must wrap app logic, use the **Phase-3 `*_modernized/`** app (it is
+> already migrated to the substitute), never a fresh gpt-4.1-shaped script.
+
+Only pass `--current-cmd`/`--candidate-cmd` when the app does non-trivial orchestration (RAG,
+multi-step tool calling) that a single chat call cannot reproduce; then **current** → the original
+app's answering path and **candidate** → the `*_modernized/` app. The runner contract: read env
+`GOLDEN`/`MODEL`/`ENDPOINT`, write `{"id","response"}` JSONL to `OUT` (see the `genai-eval-harness`
+skill). Otherwise omit both and let the built-in caller handle both models.
 
 Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
 the `genai-eval-harness` skill** (no app code required):

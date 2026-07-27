@@ -71,6 +71,24 @@ default `true`), using the **canary Foundry** as the evaluation resource and the
 for Groundedness / Relevance / Coherence / Fluency. If `azure-ai-evaluation` is unavailable the
 harness falls back to a built-in LLM-as-judge so the run still produces a report.
 
+The harness works in **two stages**:
+1. **Collect** — invoke each model over the golden set and write a Foundry-shaped results JSONL per
+   model (`eval/out/current-results.jsonl`, `eval/out/candidate-results.jsonl`).
+2. **Evaluate** — send each JSONL to Foundry `evaluate(data=...)` (or the LLM-judge fallback),
+   aggregate scores, compare current vs candidate, apply the `kpi.yml` regression gate.
+
+**Breaking-change APIs (important).** If the current and substitute models are called differently
+(v1 API, `max_completion_tokens`, `reasoning_effort`, `system`→`developer`, structured output,
+tool calling), do **not** force a single call shape — invoke each model through the code that is
+correct for it:
+- **current** → the original app's answering path;
+- **candidate** → the **Phase-3 `*_modernized/`** app (already migrated to the substitute).
+
+Pass these to the harness via `--current-cmd` / `--candidate-cmd`. **If such a runner doesn't
+exist, generate a tiny one on the fly** honouring the runner contract (reads `GOLDEN`/`MODEL`/
+`ENDPOINT`, writes `{"id","response"}` JSONL to `OUT`) — see the `genai-eval-harness` skill. When
+there are **no** breaking changes, omit the runners and the built-in keyless REST caller is used.
+
 Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
 the `genai-eval-harness` skill** (no app code required):
 ```bash
@@ -90,6 +108,8 @@ python "$HARNESS" \
   --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
   --use-foundry "${USE_FOUNDRY_EVALUATION:-true}" --report "$REPORT"
+  # add when the app has breaking changes:
+  #   --current-cmd "python -m app.run_eval"  --candidate-cmd "python -m app_modernized.run_eval"
 
 # Cost per token — Azure Cost Management (candidate spend)
 python "$COST" --subscription "$AZURE_CANARY_SUBSCRIPTION_ID" \

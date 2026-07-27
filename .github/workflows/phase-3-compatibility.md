@@ -12,6 +12,7 @@ permissions:
   contents: read             # writes go through safe-outputs (create-pull-request)
   id-token: write
   copilot-requests: write
+timeout-minutes: 30          # headroom over the 20-min default; app dependency installs + multi-stack build/test can be slow
 engine:
   id: copilot
   model: any

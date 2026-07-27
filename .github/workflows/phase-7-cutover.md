@@ -8,6 +8,7 @@ permissions:
   contents: read
   id-token: write
   copilot-requests: write
+timeout-minutes: 30          # headroom over the 20-min default; smoke-eval deps are pre-installed below
 engine:
   id: copilot
   model: any
@@ -23,6 +24,8 @@ steps:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  - name: Pre-install smoke-eval dependencies (binary-only, host runner = fast; the agent must NOT pip-install)
+    run: 'python -m pip install --only-binary=:all: --upgrade openai azure-identity azure-ai-evaluation pyyaml'
 network:
   allowed:
     - defaults
@@ -56,7 +59,7 @@ az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
 #    otherwise the one shipped in the genai-eval-harness skill). $TARGET_MODEL, its endpoint
 #    and the judge are read from the Model Memory + kpi.yml.
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
-python -m pip install -q openai azure-identity azure-ai-evaluation pyyaml
+# smoke-eval deps are pre-installed by a workflow step — do NOT run pip install here
 python "$HARNESS" --golden eval/golden_dataset.jsonl \
   --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
   --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \

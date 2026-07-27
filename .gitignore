@@ -4,10 +4,17 @@ __pycache__/
 .venv/
 venv/
 .env
+output/__pycache__/
 
 # Generated at runtime
 out/
 predictions*.jsonl
+model-catalog.json
+today-utc.txt
+retirement-window-days.txt
+
+# Azure CLI session shared into the workspace (contains tokens/secrets — NEVER commit)
+.azure/
 
 # OS / editor
 .DS_Store

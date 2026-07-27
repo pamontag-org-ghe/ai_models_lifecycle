@@ -15,6 +15,7 @@ env:
   # Share the az session (written by azure/login) with the agent sandbox so the agent can read the
   # canary deployment and test the migrated app against it via DefaultAzureCredential / az CLI.
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_CORE_COLLECT_TELEMETRY: "false"   # stop az CLI phoning home (dc.services.visualstudio.com)
   AZURE_REGION: ${{ vars.AZURE_REGION }}
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   CANARY_FOUNDRY_ACCOUNT: ${{ vars.CANARY_FOUNDRY_ACCOUNT }}

@@ -20,6 +20,7 @@ env:
   # Share the az CLI session (written by azure/login) with the agent sandbox so the
   # agent can run management-plane `az` provisioning commands within the run.
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
+  AZURE_CORE_COLLECT_TELEMETRY: "false"   # stop az CLI phoning home (dc.services.visualstudio.com)
   AZURE_REGION: ${{ vars.AZURE_REGION }}
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   CANARY_FOUNDRY_ACCOUNT: ${{ vars.CANARY_FOUNDRY_ACCOUNT }}
@@ -57,6 +58,8 @@ safe-outputs:
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
+    allowed-files:                # Phase 2 only writes the Model Memory — keep az session/runtime files out of the PR
+      - "model-lifecycle/**"
 tools:
   bash: [":*"]
 ---

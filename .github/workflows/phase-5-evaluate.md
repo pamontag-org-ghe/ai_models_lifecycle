@@ -35,8 +35,6 @@ steps:
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   - name: Compute UTC date for the report path (avoids agent-side $(date) command substitution, which the Copilot CLI safety filter blocks)
     run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
-  - name: Pre-install evaluation dependencies (binary-only, host runner = fast; the agent must NOT pip-install, which previously exhausted the timeout)
-    run: 'python -m pip install --only-binary=:all: --upgrade openai azure-identity azure-ai-evaluation pyyaml'
 network:
   allowed:
     - defaults
@@ -108,9 +106,14 @@ there are **no** breaking changes, omit the runners and the built-in keyless RES
 Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
 the `genai-eval-harness` skill** (no app code required):
 ```bash
-# Dependencies (openai, azure-identity, azure-ai-evaluation, pyyaml) are ALREADY pre-installed by a
-# workflow step. Do NOT run `pip install` — it previously blew the timeout on resolver/source builds.
-# If an import genuinely fails, fall back to the LLM-judge path (openai only); do NOT loop on pip.
+# Install the eval dependencies with ONE pinned, binary-only command (the agent runs inside a
+# network-isolated sandbox, so host-side installs are NOT visible here — the agent must install).
+# Run it EXACTLY ONCE; do NOT retry with different versions or add source builds (that thrash blew
+# the timeout before). PyPI (files.pythonhosted.org) is whitelisted; the 30-min timeout covers it.
+python -m pip install --only-binary=:all: openai azure-identity azure-ai-evaluation pyyaml
+# If (and only if) azure-ai-evaluation still can't import, run WITHOUT --use-foundry (LLM-judge
+# fallback, which needs only openai) rather than looping on pip.
+
 # Read from the Model Memory (## Replacements / migration targets) + kpi.yml, then export:
 #   MODEL_NAME           = current model            CANDIDATE_DEPLOYMENT = substitute deployment
 #   CANDIDATE_ENDPOINT   = canary endpoint          JUDGE_DEPLOYMENT     = kpi.yml judge.deployment_name

@@ -66,4 +66,4 @@ Together the three tables form the model **history**: `## Models in use` (curren
 - A retirement-date change from the Foundry model catalog.
 
 ## Output contract
-Phase 1 emits `models_flagged` = list of `{id, model, version, retirement_date}` whose retirement date falls within the configured window (default 180 days). This list seeds Phase 2.
+Phase 1 emits `models_flagged` = list of `{id, model, version, retirement_date}` whose retirement date falls within the configured window (**default 120 days**, overridable per-repository via the `MODEL_RETIREMENT_WINDOW_DAYS` GitHub Actions variable). This list seeds Phase 2.

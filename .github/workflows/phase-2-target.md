@@ -39,6 +39,9 @@ steps:
   - name: Record current UTC date (retirement-window math must NOT rely on the model's own guess)
     shell: bash
     run: date -u +%Y-%m-%dT%H:%M:%SZ | tee today-utc.txt
+  - name: Resolve retirement window (days) — default 120, override via MODEL_RETIREMENT_WINDOW_DAYS repo variable
+    shell: bash
+    run: echo "${{ vars.MODEL_RETIREMENT_WINDOW_DAYS || '120' }}" | tee retirement-window-days.txt
 network:
   allowed:
     - defaults
@@ -67,16 +70,17 @@ Model Memory, and provision a **canary** deployment of the replacement.
 > Use the **`aoai-model-lifecycle`** skill for retirement/lifecycle reasoning and the
 > **`aoai-model-migration`** skill to judge the **code-level API delta** between the current and
 > substitute model. Follow the **`model-memory`** skill for the memory-file format.
-> **Today's date (UTC)** is in `today-utc.txt` (setup step) — use it (or `date -u`) for all
-> retirement-window math; **never assume the current date from your own knowledge.**
+> **Today's date (UTC)** is in `today-utc.txt` and the **retirement window in days** in
+> `retirement-window-days.txt` (setup steps) — use them for all retirement-window math;
+> **never assume the current date or the window from your own knowledge.**
 - `model-lifecycle/memory/ai-models.md` — the Model Memory, read from the **merged `main`**.
   **Recompute the flagged set from it**: the `## Models in use` rows whose **retirement date** is
-  < 180 days away (compared against `today-utc.txt`). There is no cross-run `models_flagged.json`
-  dependency — the memory is the source of truth.
+  within `retirement-window-days.txt` days of `today-utc.txt`. There is no cross-run
+  `models_flagged.json` dependency — the memory is the source of truth.
 - `model-catalog.json` — available Azure models in the region (fetched by the setup step of this run).
 
 ## What the agent does
-For **each model whose retirement date is < 180 days away** (per `today-utc.txt`, from the `## Models in use` table of the Model Memory):
+For **each model whose retirement date is within `retirement-window-days.txt` days of `today-utc.txt`** (from the `## Models in use` table of the Model Memory):
 
 1. **Resolve the substitute — a flagged model MUST always get a replacement.** Work through this
    ordered fallback chain and stop at the first that yields a **GA model that exists in

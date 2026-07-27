@@ -7,7 +7,6 @@ venv/
 
 # Generated at runtime
 out/
-reports/
 predictions*.jsonl
 
 # OS / editor

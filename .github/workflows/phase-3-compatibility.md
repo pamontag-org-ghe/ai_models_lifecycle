@@ -35,16 +35,26 @@ network:
     - msfoundryswctl.services.ai.azure.com
     - msfoundryswctl.cognitiveservices.azure.com   # canary model data-plane endpoint
     - learn.microsoft.com
+    - "169.254.169.254"   # Azure IMDS (DefaultAzureCredential managed-identity probe)
     - python        # PyPI (restore deps to run tests)
     - dotnet        # NuGet
     - java          # Maven Central
     - node          # npm
+    - index.crates.io    # Rust crate index (some pip wheels build from source)
+    - static.crates.io
+    - crates.io
 safe-outputs:
   create-pull-request:
     draft: true
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
+    # Phase 3 legitimately copies whole apps (README + manifests) into *_modernized/.
+    # Scope every write to the migration/report folders and allow protected files ONLY there.
+    protected-files: allowed
+    allowed-files:
+      - "*_modernized/**"
+      - "model-lifecycle/**"
   create-issue:
 tools:
   bash: [":*"]
@@ -94,10 +104,23 @@ Do **not** edit the original application in place — migrate a **copy**:
   - **Python:** `pip install -r requirements.txt` then `python -m pytest -q`
   - **.NET:** `dotnet restore` then `dotnet test`
   - **Java:** `mvn -q test` (or `./gradlew test`)
-- **Iterate until it works.** Fix errors, re-run the tests, and **do not stop** until the migrated
-  copy runs correctly against the substitute model **and** its tests pass. Point the app at the
-  canary via its config/env (e.g. `MODEL_ENDPOINT` = canary endpoint, `MODEL_NAME` = substitute
-  deployment).
+- **If the project has no test suite**, validate with a **smoke run**: execute the app end-to-end
+  against the canary (e.g. a single extraction) and confirm it returns a valid response. Point the
+  app at the canary via config/env: `MODEL_ENDPOINT` = canary endpoint, `MODEL_NAME` = substitute
+  deployment (from the Model Memory).
+- **Canary auth note (important):** the GitHub OIDC assertion behind `azure/login` is short-lived
+  (~10 min). Run any live canary call **early** and, if you hit a credential/assertion error
+  (e.g. `AADSTS700024` / expired assertion) or the IMDS probe is slow, refresh with
+  `az account get-access-token --resource https://cognitiveservices.azure.com/.default` and retry.
+  If live validation is **still** blocked by an *infrastructure/credential* issue (not a code
+  defect), do **not** fail the phase: record the limitation in the report and continue to open the
+  PR — the migration itself is still verified by dependency install, imports, and SDK-surface checks.
+- **Iterate until the code works.** Fix code/SDK errors, re-run, and **do not stop** for *code*
+  problems until the migrated copy runs correctly against the substitute model.
+
+**Write scope (enforced):** only create/modify files under **`*_modernized/`** and
+**`model-lifecycle/`** (the report). Do **not** touch `.github/`, `.gitignore`, the original `app/`
+or `src/`, or any other file — the PR is restricted to those folders and anything else is rejected.
 
 ## Step 3 — Persistence (follow EXACTLY)
 Open a **single** pull request containing **both** the compatibility report and (if produced) the

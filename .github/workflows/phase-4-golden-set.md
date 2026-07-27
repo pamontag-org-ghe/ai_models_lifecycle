@@ -38,6 +38,7 @@ safe-outputs:
   create-pull-request:
     draft: true
     labels: ["lifecycle:run-phase-5"]   # chaining: merging this PR triggers Phase 5
+    protected-files: allowed      # the chained patch carries upstream files (app_modernized/README.md, requirements.txt); don't gate on them
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main

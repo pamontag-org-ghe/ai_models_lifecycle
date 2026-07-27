@@ -2,6 +2,12 @@
 # Phase 3 — Compatibility
 on:
   workflow_dispatch:
+  pull_request:
+    types: [closed]          # chaining: runs when a Phase-2 PR labelled run-phase-3 is merged
+if: |
+  github.event_name == 'workflow_dispatch' ||
+  (github.event.pull_request.merged == true &&
+   contains(github.event.pull_request.labels.*.name, 'lifecycle:run-phase-3'))
 permissions:
   contents: read             # writes go through safe-outputs (create-pull-request)
   id-token: write
@@ -47,6 +53,7 @@ network:
 safe-outputs:
   create-pull-request:
     draft: true
+    labels: ["lifecycle:run-phase-4"]   # chaining: merging this PR triggers Phase 4
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main

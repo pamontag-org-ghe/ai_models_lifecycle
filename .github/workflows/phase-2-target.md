@@ -7,6 +7,12 @@ on:
         type: choice
         options: [microsoft_recommended, latest]
         default: microsoft_recommended
+  pull_request:
+    types: [closed]          # chaining: runs when a Phase-1 PR is merged (see if: guard)
+if: |
+  github.event_name == 'workflow_dispatch' ||
+  (github.event.pull_request.merged == true &&
+   contains(github.event.pull_request.labels.*.name, 'lifecycle:run-phase-2'))
 permissions:
   contents: read
   id-token: write
@@ -150,6 +156,11 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
   3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
   4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back
      to `main` if empty). Do **NOT** derive base from `git`.
+  5. **Routing label (chaining) — REQUIRED.** In the `create-pull-request` output set `labels` to
+     route the pipeline based on the `refactor required` decision:
+     - `refactor required == yes` → `labels: ["lifecycle:run-phase-3"]` (merging goes to **Phase 3**).
+     - `refactor required == no`  → `labels: ["lifecycle:run-phase-4"]` (merging **skips Phase 3**
+       and goes straight to **Phase 4**).
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
   (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
   `canary.json` you write are per-run conveniences only, not a cross-run dependency.

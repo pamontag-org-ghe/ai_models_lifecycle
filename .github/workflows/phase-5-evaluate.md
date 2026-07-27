@@ -2,6 +2,12 @@
 # Phase 5 — Evaluate (parallel old vs new)
 on:
   workflow_dispatch:
+  pull_request:
+    types: [closed]          # chaining: runs when a Phase-4 PR labelled run-phase-5 is merged
+if: |
+  github.event_name == 'workflow_dispatch' ||
+  (github.event.pull_request.merged == true &&
+   contains(github.event.pull_request.labels.*.name, 'lifecycle:run-phase-5'))
 permissions:
   contents: read             # the eval report is committed via safe-outputs (create-pull-request)
   id-token: write
@@ -39,6 +45,7 @@ safe-outputs:
   add-comment:
   create-pull-request:
     draft: true
+    labels: ["lifecycle:run-phase-6"]   # chaining: merging this PR triggers Phase 6
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main

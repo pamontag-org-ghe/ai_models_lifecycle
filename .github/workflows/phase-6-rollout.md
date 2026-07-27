@@ -7,6 +7,12 @@ on:
         type: choice
         options: [shadow, pilot, gradual]
         default: shadow
+  pull_request:
+    types: [closed]          # chaining: runs when a Phase-5 PR labelled run-phase-6 is merged
+if: |
+  github.event_name == 'workflow_dispatch' ||
+  (github.event.pull_request.merged == true &&
+   contains(github.event.pull_request.labels.*.name, 'lifecycle:run-phase-6'))
 permissions:
   contents: read
   id-token: write

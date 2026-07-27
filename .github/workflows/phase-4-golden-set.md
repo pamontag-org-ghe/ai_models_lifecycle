@@ -2,6 +2,12 @@
 # Phase 4 — Golden set
 on:
   workflow_dispatch:
+  pull_request:
+    types: [closed]          # chaining: runs when a Phase-2/3 PR labelled run-phase-4 is merged
+if: |
+  github.event_name == 'workflow_dispatch' ||
+  (github.event.pull_request.merged == true &&
+   contains(github.event.pull_request.labels.*.name, 'lifecycle:run-phase-4'))
 permissions:
   contents: read
   id-token: write
@@ -29,6 +35,7 @@ safe-outputs:
   create-issue:
   create-pull-request:
     draft: true
+    labels: ["lifecycle:run-phase-5"]   # chaining: merging this PR triggers Phase 5
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main

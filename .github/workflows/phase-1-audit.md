@@ -42,6 +42,7 @@ safe-outputs:
   create-issue:
   create-pull-request:
     draft: true
+    labels: ["lifecycle:run-phase-2"]   # chaining: merging this PR triggers Phase 2
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main

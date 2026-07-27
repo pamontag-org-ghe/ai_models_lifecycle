@@ -60,7 +60,7 @@ python -m pip install -q openai azure-identity azure-ai-evaluation pyyaml
 python "$HARNESS" --golden eval/golden_dataset.jsonl \
   --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
   --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \
-  --judge "$JUDGE_DEPLOYMENT" --use-foundry "${USE_FOUNDRY_EVALUATION:-true}" \
+  --judge "$JUDGE_DEPLOYMENT" --use-foundry "$USE_FOUNDRY_EVALUATION" \
   --limit 25 --report model-lifecycle/reports/cutover-smoke.md
 
 # 3) decommission the retired deployment after the grace period (only if verify passed)

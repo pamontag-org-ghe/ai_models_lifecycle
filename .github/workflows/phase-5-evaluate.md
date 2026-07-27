@@ -32,6 +32,8 @@ steps:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  - name: Compute UTC date for the report path (avoids agent-side $(date) command substitution, which the Copilot CLI safety filter blocks)
+    run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
 network:
   allowed:
     - defaults
@@ -111,14 +113,15 @@ python -m pip install -q openai azure-identity azure-ai-evaluation pyyaml
 
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
 COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/genai-eval-harness/scripts/cost_report.py"
-REPORT="model-lifecycle/reports/eval-$(date -u +%F).md"
+# EVAL_DATE is exported by a workflow step (do NOT use $(date ...) here — the Copilot CLI safety filter blocks nested command substitution)
+REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
 
 python "$HARNESS" \
   --golden eval/golden_dataset.jsonl \
   --current   "$MODEL_NAME"           --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
   --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
-  --use-foundry "${USE_FOUNDRY_EVALUATION:-true}" --report "$REPORT"
+  --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
   # add when the app has breaking changes:
   #   --current-cmd "python -m app.run_eval"  --candidate-cmd "python -m app_modernized.run_eval"
 

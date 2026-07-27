@@ -1,0 +1,4 @@
+azure-identity
+openai>=1.0.0
+pydantic>=2
+python-dotenv

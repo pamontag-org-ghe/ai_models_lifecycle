@@ -82,12 +82,20 @@ resource just created by Phase 2. The judge `model_config` points at the canary 
 `DefaultAzureCredential` (keyless). If the package is missing, the harness prints a notice and
 uses its internal LLM-as-judge over the same rubric so the run still produces a report.
 
-## Golden dataset schema (flexible)
-Each line is a JSON object. The harness accepts any of:
-- `{"messages": [{"role":"user","content":"..."}]}`
-- `{"query": "...", "context": "..."}`
-- `{"input": "..."}` (or `prompt`)
-Optional `expected` / `ground_truth` / `context` improve Groundedness scoring.
+## Golden dataset schema (Azure AI Foundry)
+The golden set follows the **Azure AI Foundry evaluation-dataset schema** (JSON Lines), one task
+per line:
+- `name` (**required**) — unique task id.
+- `query` (**required**) — the message sent to the model/agent.
+- `ground_truth` (optional) — expected answer (reference-based evaluators).
+- `context` (optional) — grounding text (Groundedness for RAG).
+- `criteria` (optional) — array of `{name, instruction}` task-level checks.
+```jsonl
+{"name":"task_001","query":"What is your refund policy?","ground_truth":"30-day refund window"}
+```
+Ref: https://learn.microsoft.com/azure/foundry/agents/how-to/create-optimizer-dataset
+The harness also accepts legacy aliases (`messages` / `input` / `prompt`, `expected`) for backward
+compatibility, and maps `name`→case id when present.
 
 ## Dependencies
 `pip install openai azure-identity` (always) and `pip install azure-ai-evaluation` (for Foundry

@@ -51,7 +51,8 @@ def _client(endpoint: str):
 def load_golden(path: str, limit: int = 0) -> list[dict]:
     rows = [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
     for i, r in enumerate(rows):
-        r.setdefault("id", f"C{i:04d}")
+        if not r.get("id"):
+            r["id"] = r.get("name") or f"C{i:04d}"   # Foundry schema uses `name`
     return rows[:limit] if limit else rows
 
 

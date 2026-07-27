@@ -56,15 +56,23 @@ is **generic** — it does not assume any app-specific dataset builder. The gold
      --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv . || true
    ```
 3. **Generate it** — otherwise **build** at least 100 cases by analysing the project, and write
-   `eval/golden_dataset.jsonl`:
-   - Read the app's **docs and source** to understand its task, inputs, and expected outputs.
-   - Draft realistic `[input, context, expected]` cases covering **real edge cases** (boundary
-     values, ambiguous inputs, structured-output/tool-calling paths, localisation, refusals).
-   - Optionally enrich with **production traces** mined from Application Insights / Azure Monitor
-     (representative live requests + validated responses).
-   - Each line is a JSON object, e.g.
-     `{"id":"C001","query":"...","context":"...","expected":"..."}` (the eval harness also accepts
-     a `messages` array). Aim for coverage, not volume padding.
+   `eval/golden_dataset.jsonl` **in the Azure AI Foundry evaluation-dataset schema** (JSON Lines):
+   - `name` (**required**) — unique task id (e.g. `"task_001"`).
+   - `query` (**required**) — the message sent to the model/agent.
+   - `ground_truth` (optional) — the expected answer (enables reference-based evaluators).
+   - `context` (optional) — grounding text (improves Groundedness scoring for RAG cases).
+   - `criteria` (optional) — array of `{ "name": "...", "instruction": "..." }` task-level checks
+     (specific and testable).
+   Build the cases by reading the app's **docs and source** (its task, inputs, expected outputs);
+   optionally enrich with **production traces** from Application Insights / Azure Monitor. **Include
+   edge cases**: out-of-scope requests, ambiguous queries (agent should ask to clarify), adversarial
+   / prompt-injection inputs, multi-step reasoning, localisation.
+   ```jsonl
+   {"name":"task_001","query":"What is your refund policy?","ground_truth":"30-day refund window","criteria":[{"name":"mentions_30_days","instruction":"Response must mention the 30-day refund window"}]}
+   {"name":"task_002","query":"Can you fix my car?","criteria":[{"name":"polite_decline","instruction":"Politely explain this is out of scope"}]}
+   ```
+   Schema reference:
+   https://learn.microsoft.com/azure/foundry/agents/how-to/create-optimizer-dataset
 
 The generated/copied set is delivered as a **pull request** for a human to **review and merge**
 before it gates the pipeline.
@@ -78,9 +86,10 @@ python - <<'PY'
 import json
 rows = [json.loads(l) for l in open("eval/golden_dataset.jsonl", encoding="utf-8") if l.strip()]
 assert len(rows) >= 100, f"golden set too small: {len(rows)} (need >= 100)"
-for r in rows[:5]:
-    assert any(k in r for k in ("messages", "query", "input", "prompt")), "each case needs an input"
-print("golden set OK:", len(rows), "cases")
+for i, r in enumerate(rows):
+    assert "name" in r and "query" in r, f"line {i}: each case needs 'name' and 'query' (Foundry schema)"
+assert len({r['name'] for r in rows}) == len(rows), "task 'name' values must be unique"
+print("golden set OK:", len(rows), "cases (Foundry schema)")
 PY
 ```
 

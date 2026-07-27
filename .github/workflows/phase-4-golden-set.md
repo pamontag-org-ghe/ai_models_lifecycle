@@ -41,8 +41,10 @@ safe-outputs:
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
-    allowed-files:                # Phase 4 only writes the golden set
+    allowed-files:                # Phase 4 writes the golden set; the rest are upstream artifacts the chained patch carries forward
       - "eval/**"
+      - "model-lifecycle/**"
+      - "*_modernized/**"
 tools:
   bash: [":*"]
 ---

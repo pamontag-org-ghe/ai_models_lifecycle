@@ -76,16 +76,20 @@ it against the live **canary** deployment, and open a pull request.
   deployment name + canary endpoint**; from `## Models in use` → `where used` read the source paths
   where the current model is called.
 
-## Step 1 — Compatibility analysis (ALWAYS run, refactor or not)
-1. Read the substitute's contract (endpoint, api-version, SDK/client, parameter & prompt schema,
-   structured-output mode, tool/function-calling format) and compare it against every current call site.
-2. Decide `refactor_required` (true/false).
+## Step 1 — Read the refactor decision + write the compatibility report (ALWAYS)
+> Use the **`aoai-model-migration`** skill for the code-level migration details (v1 API, parameter
+> renames, reasoning models, `system`→`developer` role, client classes).
+1. Read the **`refactor required`** flag for the flagged model from the Model Memory
+   `## Replacements / migration targets` table (set by **Phase 2**). This is the **authoritative**
+   decision: `yes` → perform Step 2; `no` → skip Step 2 (report only).
+2. Read the substitute's contract (endpoint, api-version, SDK/client, parameter & prompt schema,
+   structured-output mode, tool/function-calling format) and detail, per call site, what changes.
 3. **Always** write the compatibility report to
    **`model-lifecycle/reports/compatibility-<YYYY-MM-DD>.md`** — what is compatible, what is not, and
-   how to resolve each gap. Produce it **even when `refactor_required == false`** (in that case it
-   records that no code change is needed). Create the `model-lifecycle/reports/` folder if missing.
+   how to resolve each gap. Produce it **even when `refactor required == no`** (it then records that
+   no code change is needed). Create the `model-lifecycle/reports/` folder if missing.
 
-## Step 2 — Refactor (only if `refactor_required == true`)
+## Step 2 — Refactor (only if `refactor required == yes` in the Model Memory)
 Do **not** edit the original application in place — migrate a **copy**:
 - **Detect the stack.** The application may be **.NET, Java, or Python** (or a mix). Identify each
   project by its build/manifest files (`*.csproj`/`*.sln`, `pom.xml`/`build.gradle`,
@@ -138,7 +142,7 @@ migrated `*_modernized/` copy:
    `main` if empty). Do **NOT** derive base from `git`.
 
 ## Gate 3
-- **pass** if: (a) `refactor_required == false` and the report confirms compatibility, **or**
+- **pass** if: (a) `refactor required == no` and the report confirms compatibility, **or**
   (b) a migrated `*_modernized/` copy is produced, its tests pass against the canary, and the PR is opened.
 - **fail** only if, after exhausting reasonable fixes, the migrated copy **cannot** be made to work
   against the substitute → open issue `Phase 3: could not produce a compatible migration` with the

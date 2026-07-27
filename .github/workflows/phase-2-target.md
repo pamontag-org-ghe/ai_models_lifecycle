@@ -36,6 +36,9 @@ steps:
     run: |
       az cognitiveservices model list --location "${{ vars.AZURE_REGION }}" -o json \
         > model-catalog.json 2>/dev/null || echo '[]' > model-catalog.json
+  - name: Record current UTC date (retirement-window math must NOT rely on the model's own guess)
+    shell: bash
+    run: date -u +%Y-%m-%dT%H:%M:%SZ | tee today-utc.txt
 network:
   allowed:
     - defaults
@@ -61,14 +64,19 @@ tools:
 Model Memory, and provision a **canary** deployment of the replacement.
 
 ## Inputs (the Model Memory is the single durable hand-off between phases)
+> Use the **`aoai-model-lifecycle`** skill for retirement/lifecycle reasoning and the
+> **`aoai-model-migration`** skill to judge the **code-level API delta** between the current and
+> substitute model. Follow the **`model-memory`** skill for the memory-file format.
+> **Today's date (UTC)** is in `today-utc.txt` (setup step) — use it (or `date -u`) for all
+> retirement-window math; **never assume the current date from your own knowledge.**
 - `model-lifecycle/memory/ai-models.md` — the Model Memory, read from the **merged `main`**.
   **Recompute the flagged set from it**: the `## Models in use` rows whose **retirement date** is
-  < 120 days away. There is no cross-run `models_flagged.json` dependency — the memory is the
-  source of truth.
+  < 180 days away (compared against `today-utc.txt`). There is no cross-run `models_flagged.json`
+  dependency — the memory is the source of truth.
 - `model-catalog.json` — available Azure models in the region (fetched by the setup step of this run).
 
 ## What the agent does
-For **each model whose retirement date is < 120 days away** (from the `## Models in use` table of the Model Memory):
+For **each model whose retirement date is < 180 days away** (per `today-utc.txt`, from the `## Models in use` table of the Model Memory):
 
 1. **Resolve the substitute — a flagged model MUST always get a replacement.** Work through this
    ordered fallback chain and stop at the first that yields a **GA model that exists in
@@ -89,8 +97,16 @@ For **each model whose retirement date is < 120 days away** (from the `## Models
    > A **missing / null `replacementConfig` is NOT a stop condition.** If the model is within the
    > retirement window you **must** carry a substitute forward — only fall to Gate 2 if the region
    > catalog contains **no deployable GA model at all** that also clears the 180-day window.
-2. **Record the substitute in the Model Memory** — add/update a row in the
-   `## Replacements / migration targets` table with `status: planned` (see the `model-memory` skill).
+2. **Record the substitute + refactor decision in the Model Memory.** First, using the
+   **`aoai-model-migration`** skill, run a **code analysis** to decide whether the app needs a
+   refactor to move to the substitute: compare the current call sites (`## Models in use` →
+   `where used`) against the substitute's API/SDK contract — endpoint, api-version, client class,
+   parameter changes (e.g. `max_tokens`→`max_completion_tokens`, `reasoning_effort`, `temperature`
+   support), `system`→`developer` role, structured-output & tool/function-calling format. Then
+   add/update a row in the `## Replacements / migration targets` table with `status: planned` and
+   set the **`refactor required`** column to `yes`/`no` (put the one-line reason in `notes`).
+   Follow the `model-memory` skill. **This `refactor required` flag is the hand-off consumed by
+   Phase 3.**
 3. **Ensure the canary Foundry account exists** on the canary subscription (idempotent):
    ```bash
    az account set --subscription "$AZURE_CANARY_SUBSCRIPTION_ID"

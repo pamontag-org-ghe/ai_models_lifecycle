@@ -25,6 +25,9 @@ steps:
       # then reads model-catalog.json from the mounted workspace.
       az cognitiveservices model list --location "${{ vars.AZURE_REGION }}" -o json \
         > model-catalog.json 2>/dev/null || echo '[]' > model-catalog.json
+  - name: Record current UTC date (retirement-window math must NOT rely on the model's own guess)
+    shell: bash
+    run: date -u +%Y-%m-%dT%H:%M:%SZ | tee today-utc.txt
 network:
   allowed:
     - defaults
@@ -50,6 +53,10 @@ tools:
 **Goal:** know exactly which AI models the project uses and flag any nearing retirement. Maintain the **Model Memory** file.
 
 ## Coding-agent analysis
+> Use the **`aoai-model-lifecycle`** skill for retirement-timeline reasoning and the
+> **`model-memory`** skill for the memory-file format. **Today's date (UTC)** is written to
+> `today-utc.txt` by the setup step — use it (or run `date -u`) for **all** retirement-window math;
+> **never assume the current date from your own knowledge.**
 1. If `model-lifecycle/memory/ai-models.md` exists, load it as the baseline.
 2. Detect current usage **from application source code** (not configuration or docs alone):
    - Read project **documentation** first (`README*`, `docs/**`, ADRs) for declared models.
@@ -80,7 +87,8 @@ cat model-catalog.json   # [].model.name / .model.version / .model.deprecation.i
 The agent then **writes/updates** `model-lifecycle/memory/ai-models.md` per the
 `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on
 conflict). Models within the retirement window are simply the rows whose **retirement date**
-is < 120 days away — the memory table itself carries that, so **no cross-run `models_flagged.json`
+is < 180 days away (compared against `today-utc.txt`) — the memory table itself carries that, so
+**no cross-run `models_flagged.json`
 file is needed**. (A run-local `models_flagged.json` summary may be written for the logs only.)
 
 > **Persistence — how to open the PR (follow these steps EXACTLY):**

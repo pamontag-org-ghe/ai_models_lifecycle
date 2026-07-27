@@ -44,6 +44,9 @@ tools:
 LLM-as-a-judge, capture the operational KPIs, and commit a Markdown report with deltas and any
 regressions.
 
+> Use the **`aoai-migration-evaluation`** skill for the evaluation methodology (A/B comparison,
+> LLM-as-Judge, RAG/tool-calling/classification metrics, regression thresholds, go/no-go).
+
 ## Evaluation harness (pluggable)
 Use any of these interchangeably — the pipeline is harness-agnostic:
 **Azure AI Foundry Evaluation SDK · Promptflow · DeepEval · Ragas · OpenAI Evals · LangSmith**.

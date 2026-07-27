@@ -39,6 +39,9 @@ tools:
 
 **Goal:** progressively deliver the candidate model through Azure API Management per `config/rollout.yml`, monitoring live performance in Azure.
 
+> Use the **`aoai-migration-plan`** skill for phased-rollout structure (shadow → pilot → gradual),
+> gate criteria, risk register, and rollback strategy.
+
 ## Stages (from config/rollout.yml)
 `shadow` (mirror 10%) → `pilot` (split 10%) → `gradual` (25/50/75). Each stage must satisfy its `promote_if` guard before advancing.
 

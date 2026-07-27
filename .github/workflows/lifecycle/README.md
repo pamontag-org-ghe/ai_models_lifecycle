@@ -30,9 +30,18 @@ phases **1–3** use the **GitHub Copilot coding agent** to analyse source code 
     skills/
       model-memory/SKILL.md    # how to define & maintain Model Memory
       provider-catalog/SKILL.md # how to fetch provider model catalogs
+.github/skills/                  # Copilot skills auto-discovered by the phase agents
+  aoai-model-lifecycle/          # retirement timelines & lifecycle  → Phase 1, Phase 2
+  aoai-model-migration/          # code-level API migration           → Phase 2 (analysis), Phase 3
+  aoai-migration-evaluation/     # A/B eval, LLM-judge, regression     → Phase 5
+  aoai-migration-plan/           # phased rollout / gates / rollback   → Phase 6
 model-lifecycle/memory/         # Model Memory (written by Phase 1 via PR; outside .github/)
   ai-models.md                   # Model Memory (template, human-editable)
 ```
+
+> **Skill discovery:** the Copilot coding agent auto-discovers skills under **`.github/skills/`**
+> (invocable via `skill(<name>)`). The two pipeline-internal skills `model-memory` and
+> `provider-catalog` live under `lifecycle/skills/` and are referenced by name in the phase prompts.
 
 ## Gating model
 

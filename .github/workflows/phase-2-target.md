@@ -27,6 +27,7 @@ env:
   # agent can run management-plane `az` provisioning commands within the run.
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
   AZURE_CORE_COLLECT_TELEMETRY: "false"   # stop az CLI phoning home (dc.services.visualstudio.com)
+  PIPELINE_BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}   # integration branch (audit on PR-merge chaining; dispatch branch on manual run)
   AZURE_REGION: ${{ vars.AZURE_REGION }}
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   CANARY_FOUNDRY_ACCOUNT: ${{ vars.CANARY_FOUNDRY_ACCOUNT }}
@@ -154,8 +155,10 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
      committing on a NEW branch (or not committing) → no new commits → PR fails with
      *"No commits were found"*.
   3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
-  4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back
-     to `main` if empty). Do **NOT** derive base from `git`.
+  4. For the PR **`base`**, pass the value of the **`PIPELINE_BASE`** env var — the integration
+     branch (`audit` when chained from a merged PR, or the branch you were dispatched from; allowed
+     `audit`/`main`, fallback `main`). Do **NOT** use `GITHUB_REF_NAME` (on a PR-merge run it is the
+     merge ref, not the integration branch) and do **NOT** derive base from `git`.
   5. **Routing label (chaining) — REQUIRED.** In the `create-pull-request` output set `labels` to
      route the pipeline based on the `refactor required` decision:
      - `refactor required == yes` → `labels: ["lifecycle:run-phase-3"]` (merging goes to **Phase 3**).

@@ -21,6 +21,7 @@ env:
   # Share the az session with the agent sandbox (keyless model + cost calls via DefaultAzureCredential)
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
   AZURE_CORE_COLLECT_TELEMETRY: "false"
+  PIPELINE_BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}   # integration branch (audit on PR-merge chaining; dispatch branch on manual run)
   AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}     # current model data-plane endpoint
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   USE_FOUNDRY_EVALUATION: ${{ vars.USE_FOUNDRY_EVALUATION }}     # default 'true' (Azure AI Foundry Evaluation)
@@ -140,5 +141,6 @@ other phases:
    — no `git checkout -b` / `git switch -c` / `git branch`, no `git push`. (The shared `.azure/`
    session is gitignored and must not be committed.)
 3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
-4. For the PR **`base`**, pass `GITHUB_REF_NAME` (allowed `audit`/`main`, fallback `main`). Do
-   **NOT** derive base from `git`.
+4. For the PR **`base`**, pass **`PIPELINE_BASE`** — the integration branch (`audit` on PR-merge
+   chaining, else the branch you were dispatched from; allowed `audit`/`main`, fallback `main`). Do
+   **NOT** use `GITHUB_REF_NAME` on a PR-merge run; do **NOT** derive base from `git`.

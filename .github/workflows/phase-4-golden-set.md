@@ -17,6 +17,8 @@ engine:
   model: any
 checkout:
   fetch-depth: 0          # full history so origin/<base> is available for gh-aw merge-base patch generation
+env:
+  PIPELINE_BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}   # integration branch (audit on PR-merge chaining; dispatch branch on manual run)
 steps:
   - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
     uses: azure/login@v2
@@ -103,8 +105,10 @@ PY
 ## Persistence (only when the set was generated or copied)
 Follow the same rules as the other phases: edit `eval/golden_dataset.jsonl`, **commit on the
 checked-out branch** (`git add -A && git commit -m "Phase 4: golden set"`, no new branch, no push),
-then invoke **`create-pull-request`** with `base = GITHUB_REF_NAME` (allowed `audit`/`main`, fallback
-`main`). If the set already existed and passed, no PR is needed.
+then invoke **`create-pull-request`** with **`base = $PIPELINE_BASE`** — the integration branch
+(`audit` on PR-merge chaining, else the branch you were dispatched from; allowed `audit`/`main`,
+fallback `main`). Do **NOT** use `GITHUB_REF_NAME` on a PR-merge run (it is the merge ref). If the
+set already existed and passed, no PR is needed.
 
 ## Gate 4 — HARD STOP
 - **fail (STOP)** if `eval/golden_dataset.jsonl` (≥ 100 cases) **or**

@@ -22,6 +22,7 @@ env:
   # canary deployment and test the migrated app against it via DefaultAzureCredential / az CLI.
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
   AZURE_CORE_COLLECT_TELEMETRY: "false"   # stop az CLI phoning home (dc.services.visualstudio.com)
+  PIPELINE_BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}   # integration branch (audit on PR-merge chaining; dispatch branch on manual run)
   AZURE_REGION: ${{ vars.AZURE_REGION }}
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   CANARY_FOUNDRY_ACCOUNT: ${{ vars.CANARY_FOUNDRY_ACCOUNT }}
@@ -146,8 +147,10 @@ migrated `*_modernized/` copy:
    committing on a new branch (or not committing) → *"No commits were found"*.
 3. Invoke the **`create-pull-request` safe-output** — mandatory (without it: `noop`, nothing saved).
    One PR with the report + the migrated copy is sufficient (no need for two separate PRs).
-4. For the PR **`base`**, pass the value of `GITHUB_REF_NAME` (allowed: `audit`, `main`; fall back to
-   `main` if empty). Do **NOT** derive base from `git`.
+4. For the PR **`base`**, pass the value of the **`PIPELINE_BASE`** env var — the integration branch
+   (`audit` when chained from a merged PR, or the branch you were dispatched from; allowed
+   `audit`/`main`, fallback `main`). Do **NOT** use `GITHUB_REF_NAME` (on a PR-merge run it is the
+   merge ref, not the integration branch) and do **NOT** derive base from `git`.
 
 ## Gate 3
 - **pass** if: (a) `refactor required == no` and the report confirms compatibility, **or**

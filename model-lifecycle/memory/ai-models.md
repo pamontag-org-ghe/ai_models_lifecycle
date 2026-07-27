@@ -16,3 +16,4 @@
 | timestamp (UTC) | actor | action | details |
 |---|---|---|---|
 | 2026-07-27T07:17:07Z | phase-1-audit agent | created-memory | Initialized memory from source-confirmed usage (`app/extractor.py`, `app/config.py`) and mapped deployment `gpt-4.1-gs` to catalog model `gpt-4.1` version `2025-04-14` with retirement `2027-04-14`. |
+| 2026-07-27T07:24:48Z | phase-2-target-deploy agent | gate-pass-no-flagged-models | Recomputed flagged set from `## Models in use` (<120 days to retirement): none. No replacement resolution or canary provisioning required in this run. |

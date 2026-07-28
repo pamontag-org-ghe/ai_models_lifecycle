@@ -13,6 +13,10 @@ model-catalog.json
 today-utc.txt
 retirement-window-days.txt
 
+# ...but the Phase 5 evaluation response datasets ARE evidence and must be committed
+!eval/out/
+!eval/out/*.jsonl
+
 # Azure CLI session shared into the workspace (contains tokens/secrets — NEVER commit)
 .azure/
 

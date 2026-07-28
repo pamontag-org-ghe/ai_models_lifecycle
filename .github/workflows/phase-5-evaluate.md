@@ -90,7 +90,8 @@ harness falls back to a built-in LLM-as-judge so the run still produces a report
 
 The harness works in **two stages**:
 1. **Collect** — invoke each model over the golden set and write a Foundry-shaped results JSONL per
-   model (`eval/out/current-results.jsonl`, `eval/out/candidate-results.jsonl`).
+   model (`eval/out/current-results.jsonl`, `eval/out/candidate-results.jsonl`). **Both files must
+   be committed with the report** (see *Output & persistence*).
 2. **Evaluate** — send each JSONL to Foundry `evaluate(data=...)` (or the LLM-judge fallback),
    aggregate scores, compare current vs candidate, apply the `kpi.yml` regression gate.
 
@@ -161,9 +162,17 @@ live). The report merges quality, operational KPIs and cost into one Markdown ar
   the report; halt.
 
 ## Output & persistence
-`model-lifecycle/reports/eval-<date>.md`, accessible to stakeholders. Persist it EXACTLY as the
-other phases:
-1. Write the report under `model-lifecycle/reports/`.
+Two artifacts must land in the PR:
+- the report `model-lifecycle/reports/eval-<date>.md`, and
+- **the raw response datasets `eval/out/current-results.jsonl` and `eval/out/candidate-results.jsonl`
+  — MANDATORY.** They are the evidence behind every score (they contain each case's `query`,
+  `context`, `ground_truth` and the model `response`) and make the run auditable/reproducible.
+  These two paths are explicitly un-ignored in `.gitignore`; verify with
+  `git status --short eval/out` that both are staged. If the harness wrote them elsewhere, copy them
+  to `eval/out/` before committing. Never commit `eval/out/*.raw`.
+
+Persist EXACTLY as the other phases:
+1. Write the report under `model-lifecycle/reports/` and make sure both JSONL files exist under `eval/out/`.
 2. **Commit on the checked-out branch:** `git add -A && git commit -m "Phase 5: evaluation report"`
    — no `git checkout -b` / `git switch -c` / `git branch`, no `git push`. (The shared `.azure/`
    session is gitignored and must not be committed.)

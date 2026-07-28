@@ -26,6 +26,11 @@ steps:
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   - name: Derive the BASE data-plane endpoint (strip any /openai/... path) for the smoke harness
     run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
+  - name: Install smoke-eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which cannot build pydantic-core/cryptography)
+    run: |
+      python -m pip install --upgrade -q 'httpx<0.28' openai azure-identity pyyaml
+      python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation not installable; LLM-judge fallback will be used'
+      echo "EVAL_PYTHON=$(which python)" >> "$GITHUB_ENV"
 network:
   allowed:
     - defaults
@@ -61,10 +66,9 @@ az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
 #    TARGET_ENDPOINT = $AZURE_FOUNDRY_ENDPOINT (base host, derived from MODEL_ENDPOINT). The judge
 #    is read from kpi.yml.
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
-# Install smoke-eval deps in two steps, each ONCE (sandbox is isolated; core first, Foundry SDK best-effort)
-python -m pip install -q 'httpx<0.28' openai azure-identity pyyaml
-python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation unavailable — LLM-judge fallback will be used'
-python "$HARNESS" --golden eval/golden_dataset.jsonl \
+# ALWAYS use "$EVAL_PYTHON" (host CPython, deps pre-installed) — bare `python` is PyPy here and its
+# pip cannot build the SDKs. Do NOT pip-install and do NOT write your own inline harness.
+"$EVAL_PYTHON" "$HARNESS" --golden eval/golden_dataset.jsonl \
   --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
   --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --use-foundry "$USE_FOUNDRY_EVALUATION" \

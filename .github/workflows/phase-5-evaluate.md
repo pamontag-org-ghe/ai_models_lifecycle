@@ -38,6 +38,12 @@ steps:
     run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
   - name: Derive the current model BASE endpoint (strip any /openai/... path) for the harness client
     run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
+  - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
+    run: |
+      python -m pip install --upgrade -q 'httpx<0.28' openai azure-identity pyyaml
+      python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation not installable; LLM-judge fallback will be used'
+      echo "EVAL_PYTHON=$(which python)" >> "$GITHUB_ENV"
+      python -c "import sys; print('eval interpreter:', sys.executable, sys.version)"
 network:
   allowed:
     - defaults
@@ -114,17 +120,20 @@ app's answering path and **candidate** → the `*_modernized/` app. The runner c
 skill). Otherwise omit both and let the built-in caller handle both models.
 
 Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
-the `genai-eval-harness` skill** (no app code required):
+the `genai-eval-harness` skill** (no app code required).
+
+> 🚫 **Never write your own inline evaluation script.** If a dependency looks missing, the cause is
+> almost always that you invoked the wrong interpreter — use `"$EVAL_PYTHON"` (see below) and the
+> packages are already there. A hand-rolled harness silently loses the per-family call adaptation,
+> the parallelism, the Foundry evaluators and the KPI gate, and produces non-comparable numbers.
 ```bash
-# Install eval deps in TWO steps (the agent runs in a network-isolated sandbox; host installs are
-# NOT visible here). Run each ONCE, no retry loops:
-#   1) core deps needed for the model calls + LLM-judge fallback. Pin httpx<0.28 (newer httpx breaks
-#      the openai SDK). Do NOT use --only-binary here (it aborts the whole install if any transitive
-#      dep lacks a wheel).
-#   2) the Foundry evaluator SDK, BEST-EFFORT: if it fails to install/import, continue and run the
-#      harness WITHOUT --use-foundry (the built-in LLM-judge fallback needs only openai).
-python -m pip install -q 'httpx<0.28' openai azure-identity pyyaml
-python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation unavailable — LLM-judge fallback will be used'
+# ⚠️ ALWAYS run Python through "$EVAL_PYTHON" (exported by a workflow step) — NEVER bare `python`.
+# In this sandbox `python` resolves to PyPy, which has no wheels for pydantic-core/cryptography, so
+# `pip install` tries Rust source builds and fails. $EVAL_PYTHON is the host CPython that ALREADY has
+# httpx<0.28, openai, azure-identity, pyyaml and (when installable) azure-ai-evaluation.
+# Do NOT run `pip install` yourself. Verify once, then go:
+"$EVAL_PYTHON" -c "import openai, azure.identity, yaml; print('core deps OK')"
+"$EVAL_PYTHON" -c "import azure.ai.evaluation; print('foundry evaluators OK')" || echo 'Foundry SDK missing -> run WITHOUT --use-foundry (LLM-judge fallback)'
 
 # Endpoints/deployments are already in the environment — use them as-is; do NOT invent names:
 #   current DEPLOYMENT = $MODEL_NAME (e.g. gpt-4.1-gs — the DEPLOYMENT, never the model family gpt-4.1)
@@ -138,7 +147,7 @@ COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/g
 # EVAL_DATE is exported by a workflow step (do NOT use $(date ...) here — the Copilot CLI safety filter blocks nested command substitution)
 REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
 
-python "$HARNESS" \
+"$EVAL_PYTHON" "$HARNESS" \
   --golden eval/golden_dataset.jsonl \
   --current   "$MODEL_NAME"           --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
   --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
@@ -148,10 +157,10 @@ python "$HARNESS" \
   # A 120-case set = ~240 model calls + ~240 judge calls: run it ONCE and let it finish. If the phase
   # is close to its 30-min timeout, re-run with `--limit 50` rather than restarting the whole harness.
   # add when the app has breaking changes:
-  #   --current-cmd "python -m app.run_eval"  --candidate-cmd "python -m app_modernized.run_eval"
+  #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 
 # Cost per token — Azure Cost Management (candidate spend)
-python "$COST" --subscription "$AZURE_CANARY_SUBSCRIPTION_ID" \
+"$EVAL_PYTHON" "$COST" --subscription "$AZURE_CANARY_SUBSCRIPTION_ID" \
   --deployment "$CANDIDATE_DEPLOYMENT" --append "$REPORT"
 ```
 Latency / throughput are captured by the harness per call (**Azure Monitor** also records them

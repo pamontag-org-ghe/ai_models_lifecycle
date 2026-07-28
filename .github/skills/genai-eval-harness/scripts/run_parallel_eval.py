@@ -269,7 +269,8 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
     os.environ.setdefault("PF_EVALS_BATCH_USE_ASYNC", "true")
     os.environ.setdefault("PF_DISABLE_TRACING", "true")
     model_config = {"azure_endpoint": judge_endpoint.rstrip("/"),
-                    "azure_deployment": judge_deployment, "api_version": "2024-12-01-preview"}
+                    "azure_deployment": judge_deployment,
+                    "api_version": os.environ.get("AZURE_OPENAI_API_VERSION", "2025-01-01-preview")}
     evaluators = {
         "groundedness": GroundednessEvaluator(model_config),
         "relevance": RelevanceEvaluator(model_config),
@@ -332,7 +333,14 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
         if val is not None:
             out[m] = val
     if not out:
-        _log("[eval] Foundry returned no usable metric values; falling back to LLM-judge")
+        # Surface WHY: the per-row records carry the evaluator error, otherwise every run just says
+        # "no usable metrics". The usual cause is a REASONING judge deployment (gpt-5 / o-series):
+        # the built-in evaluators send temperature/top_p/max_tokens and expect parseable content, so
+        # every row errors out. Point kpi.yml `judge.deployment_name` at a *-chat deployment.
+        if rows_out:
+            _log(f"[eval] first Foundry result row: {json.dumps(rows_out[0], default=str)[:800]}")
+        _log(f"[eval] Foundry returned no usable metric values for judge '{judge_deployment}'; "
+             f"falling back to LLM-judge")
         return None
     return out
 

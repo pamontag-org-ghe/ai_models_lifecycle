@@ -303,12 +303,36 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
         return None
     result = box.get("result")
     metrics = result.get("metrics", {}) if isinstance(result, dict) else {}
+    rows_out = result.get("rows", []) if isinstance(result, dict) else []
+    # The aggregate keys vary across azure-ai-evaluation versions ("groundedness.groundedness",
+    # "groundedness.gpt_groundedness", ...) and can be NaN when individual rows fail, which silently
+    # produced an all-zero report. Log what came back, then extract defensively.
+    _log(f"[eval] Foundry aggregate metrics: {json.dumps(metrics, default=str)[:600]}")
+
+    def _num(v):
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return None if f != f else f          # drop NaN
+
     out = {}
     for m in FOUNDRY_METRICS:
-        val = next((v for k, v in metrics.items() if m in k and ("mean" in k or k.endswith(m))), None)
-        if isinstance(val, (int, float)):
-            out[m] = float(val)
-    return out or {m: 0.0 for m in FOUNDRY_METRICS}
+        cands = [_num(v) for k, v in metrics.items() if m in k.lower()]
+        val = next((c for c in cands if c is not None), None)
+        if val is None and rows_out:
+            # fall back to averaging the per-row scores (outputs.<evaluator>.<metric>)
+            per_row = [_num(rv) for r in rows_out for rk, rv in r.items() if m in rk.lower()]
+            per_row = [c for c in per_row if c is not None]
+            if per_row:
+                val = statistics.mean(per_row)
+                _log(f"[eval] {m}: aggregate missing, averaged {len(per_row)} per-row scores")
+        if val is not None:
+            out[m] = val
+    if not out:
+        _log("[eval] Foundry returned no usable metric values; falling back to LLM-judge")
+        return None
+    return out
 
 
 def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment: str):

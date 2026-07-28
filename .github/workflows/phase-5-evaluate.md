@@ -46,7 +46,7 @@ steps:
       echo "CANDIDATE_DEPLOYMENT=$(echo "$ROW" | awk -F'|' '{gsub(/^ +| +$/,"",$7); print $7}')" >> "$GITHUB_ENV"
       echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
-      echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
+      echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '40' }}" >> "$GITHUB_ENV"
       echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '20' }}" >> "$GITHUB_ENV"
       echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '40' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
@@ -171,13 +171,16 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
   # The harness parallelises model + judge calls (--concurrency, default 20 — sized for a 200k TPM /
   # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
-  # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped. `--limit 0`
-  # means the whole golden set; set the repo variable EVAL_LIMIT to cap it (Foundry evaluation costs
-  # ~4 judge calls PER CASE PER MODEL, so 120 cases = ~960 judge calls). Run the harness ONCE —
-  # never restart it from scratch, and do NOT kill the shell while it is still producing output:
-  # a full pass legitimately takes tens of minutes.
+  # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped.
   #
-  # The harness logs timestamped progress, e.g.
+  # EVAL_LIMIT defaults to 40 cases (not the whole golden set) ON PURPOSE: the Azure OIDC session
+  # backing `az`/DefaultAzureCredential expires during very long runs, and a previous full 120-case
+  # pass died in the Foundry stage with 'expired Azure CLI assertion' after ~40 minutes. 40 cases
+  # keeps a full pass well inside the credential lifetime. Raise the repo variable EVAL_LIMIT (0 =
+  # whole set) only if you have verified the run finishes in time.
+  #
+  # Run the harness ONCE — never restart it from scratch, and do NOT kill the shell while it is
+  # still producing output. The harness logs timestamped progress, e.g.
   #   [10:29:19Z + 3.2m] collect[gpt-5]: 60/120 (50%) elapsed=3.1m eta=3.1m
   #   [10:41:02Z +14.9m] STAGE 2/2 evaluate - Azure AI Foundry (~480 judge calls per model)
   # Poll that output to report where it is. If the ETA says the run cannot finish inside the phase

@@ -23,7 +23,8 @@ env:
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
   AZURE_CORE_COLLECT_TELEMETRY: "false"
   PIPELINE_BASE: ${{ github.event.pull_request.base.ref || github.ref_name }}   # integration branch (audit on PR-merge chaining; dispatch branch on manual run)
-  AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}     # current model data-plane endpoint
+  MODEL_ENDPOINT: ${{ vars.MODEL_ENDPOINT }}                     # current model data-plane endpoint (may include an /openai/... path)
+  MODEL_NAME: ${{ vars.MODEL_NAME }}                            # current model DEPLOYMENT name (e.g. gpt-4.1-gs), NOT the model family
   AZURE_CANARY_SUBSCRIPTION_ID: ${{ vars.AZURE_CANARY_SUBSCRIPTION_ID }}
   USE_FOUNDRY_EVALUATION: ${{ vars.USE_FOUNDRY_EVALUATION }}     # default 'true' (Azure AI Foundry Evaluation)
 steps:
@@ -35,6 +36,8 @@ steps:
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
   - name: Compute UTC date for the report path (avoids agent-side $(date) command substitution, which the Copilot CLI safety filter blocks)
     run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+  - name: Derive the current model BASE endpoint (strip any /openai/... path) for the harness client
+    run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
 network:
   allowed:
     - defaults
@@ -120,9 +123,12 @@ python -m pip install --only-binary=:all: openai azure-identity azure-ai-evaluat
 # If (and only if) azure-ai-evaluation still can't import, run WITHOUT --use-foundry (LLM-judge
 # fallback, which needs only openai) rather than looping on pip.
 
-# Read from the Model Memory (## Replacements / migration targets) + kpi.yml, then export:
-#   MODEL_NAME           = current model            CANDIDATE_DEPLOYMENT = substitute deployment
-#   CANDIDATE_ENDPOINT   = canary endpoint          JUDGE_DEPLOYMENT     = kpi.yml judge.deployment_name
+# Endpoints/deployments are already in the environment — use them as-is; do NOT invent names:
+#   current DEPLOYMENT = $MODEL_NAME (e.g. gpt-4.1-gs — the DEPLOYMENT, never the model family gpt-4.1)
+#   current ENDPOINT   = $AZURE_FOUNDRY_ENDPOINT (base host, already stripped of any /openai/... path)
+#   candidate DEPLOYMENT + ENDPOINT = the `canary deployment` + `canary endpoint` from the Model
+#     Memory Replacements table (same Foundry account here, so both deployments resolve on it).
+#   JUDGE_DEPLOYMENT   = kpi.yml judge.deployment_name
 
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
 COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/genai-eval-harness/scripts/cost_report.py"

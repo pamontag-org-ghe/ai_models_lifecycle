@@ -43,8 +43,13 @@ def _token_provider():
 def _client(endpoint: str):
     from openai import AzureOpenAI
 
+    # NOTE: with `azure_endpoint` the SDK builds the classic path
+    # `/openai/deployments/{deployment}/chat/completions?api-version=<ver>`, so api-version MUST be a
+    # real dated Azure OpenAI version (the literal "preview" 404s here). gpt-5/o-series need a recent
+    # one. Override with AZURE_OPENAI_API_VERSION if needed.
+    api_version = os.environ.get("AZURE_OPENAI_API_VERSION", "2025-01-01-preview")
     return AzureOpenAI(azure_endpoint=endpoint.rstrip("/"),
-                       azure_ad_token_provider=_token_provider(), api_version="preview")
+                       azure_ad_token_provider=_token_provider(), api_version=api_version)
 
 
 # --------------------------------------------------------------------------- golden set helpers

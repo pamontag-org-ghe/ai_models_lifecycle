@@ -174,6 +174,12 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   # ~4 judge calls PER CASE PER MODEL, so 120 cases = ~960 judge calls). Run the harness ONCE —
   # never restart it from scratch, and do NOT kill the shell while it is still producing output:
   # a full pass legitimately takes tens of minutes.
+  #
+  # The harness logs timestamped progress, e.g.
+  #   [10:29:19Z + 3.2m] collect[gpt-5]: 60/120 (50%) elapsed=3.1m eta=3.1m
+  #   [10:41:02Z +14.9m] STAGE 2/2 evaluate - Azure AI Foundry (~480 judge calls per model)
+  # Poll that output to report where it is. If the ETA says the run cannot finish inside the phase
+  # timeout, let the built-in deadline handle it (it emits a partial report) instead of killing it.
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 

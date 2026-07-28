@@ -48,6 +48,31 @@ def _out_of_time() -> bool:
     return DEADLINE_MIN > 0 and (time.monotonic() - _STARTED) / 60.0 > DEADLINE_MIN
 
 
+def _log(msg: str) -> None:
+    """Timestamped, flushed logging — without it the phase looks hung for tens of minutes."""
+    el = time.monotonic() - _STARTED
+    print(f"[{datetime.now(timezone.utc):%H:%M:%S}Z +{el/60:5.1f}m] {msg}", flush=True)
+
+
+class _Progress:
+    """Emits '.. n/total (x%) elapsed=.. eta=..' so a long stage is observable from the job log."""
+
+    def __init__(self, label: str, total: int, every: int = 10):
+        self.label, self.total, self.every, self.done = label, total, max(1, every), 0
+        self.t0 = time.monotonic()
+        _log(f"{label}: starting {total} items (concurrency={CONCURRENCY})")
+
+    def tick(self) -> None:
+        self.done += 1
+        if self.done % self.every and self.done != self.total:
+            return
+        el = time.monotonic() - self.t0
+        rate = self.done / el if el > 0 else 0
+        eta = (self.total - self.done) / rate if rate > 0 else 0
+        _log(f"{self.label}: {self.done}/{self.total} "
+             f"({100*self.done/self.total:.0f}%) elapsed={el/60:.1f}m eta={eta/60:.1f}m")
+
+
 def _call_with_retry(fn):
     """Retry transient failures (429 throttling, 5xx, timeouts) with exponential backoff + jitter.
 
@@ -169,8 +194,13 @@ def collect_via_rest(model: str, endpoint: str, rows: list[dict]) -> dict[str, d
         return str(r["id"]), out
 
     print(f"[collect] {model}: {len(rows)} cases with concurrency={CONCURRENCY}")
+    prog = _Progress(f"collect[{model}]", len(rows))
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-        return dict(pool.map(_one, rows))
+        out = {}
+        for rid, rec in pool.map(_one, rows):
+            out[rid] = rec
+            prog.tick()
+        return out
 
 
 def collect(golden, model, endpoint, rows, cmd, out_path):
@@ -270,9 +300,11 @@ def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment
             return None
 
     print(f"[judge] scoring {len(rows)} responses with concurrency={CONCURRENCY}")
+    prog = _Progress(f"judge[{judge_deployment}]", len(rows))
     acc = {m: [] for m in ("relevance", "coherence", "fluency")}
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
         for j in pool.map(_judge, rows):
+            prog.tick()
             if not j:
                 continue
             for m in acc:
@@ -371,22 +403,31 @@ def main() -> int:
     judge_ep = a.judge_endpoint or a.candidate_endpoint
     judge = a.judge or a.candidate
     rows = load_golden(a.golden, a.limit)
-    print(f"grading {len(rows)} cases: current={a.current} vs candidate={a.candidate} (foundry={use_foundry})")
+    _log(f"grading {len(rows)} cases: current={a.current} vs candidate={a.candidate} "
+         f"(foundry={use_foundry}, concurrency={CONCURRENCY}, deadline={DEADLINE_MIN:.0f}m)")
 
     cur_jsonl = f"{a.outdir}/current-results.jsonl"
     cand_jsonl = f"{a.outdir}/candidate-results.jsonl"
+    _log("STAGE 1/2 collect — invoking both models over the golden set")
     cur_t = collect(a.golden, a.current, a.current_endpoint, rows, a.current_cmd, cur_jsonl)
     cand_t = collect(a.golden, a.candidate, a.candidate_endpoint, rows, a.candidate_cmd, cand_jsonl)
+    _log("STAGE 1/2 collect — done")
 
+    _log(f"STAGE 2/2 evaluate — {'Azure AI Foundry' if use_foundry else 'LLM-judge'} "
+         f"(~{4*len(rows)} judge calls per model with Foundry)")
     if use_foundry:
         cur_q = evaluate_foundry(cur_jsonl, judge_ep, judge)
         if cur_q is None:
             use_foundry = False
+        else:
+            _log("evaluate — current model scored")
     if use_foundry:
         cand_q = evaluate_foundry(cand_jsonl, judge_ep, judge) or {}
+        _log("evaluate — candidate model scored")
     else:
         cur_q = evaluate_llm_judge(cur_jsonl, judge_ep, judge)
         cand_q = evaluate_llm_judge(cand_jsonl, judge_ep, judge)
+    _log("STAGE 2/2 evaluate — done")
 
     cur_l, cand_l = latency_stats(cur_t), latency_stats(cand_t)
     write_report(a.report, a.current, a.candidate, cur_q, cand_q, cur_l, cand_l, len(rows), use_foundry, a.outdir)

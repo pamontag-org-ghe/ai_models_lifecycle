@@ -2,8 +2,11 @@
 
 Queries actual cost for a subscription (optionally scoped to a Cognitive Services / Foundry
 account or deployment) over a time window and appends a cost section to a Markdown report.
-Keyless: relies on the ambient `az` CLI login (DefaultAzureCredential) — it shells out to
-`az costmanagement query`, so no extra SDK is required.
+Keyless: relies on the ambient `az` CLI login (DefaultAzureCredential). It calls the Cost
+Management REST API through `az rest`, NOT `az costmanagement` — the latter is a CLI *extension*
+that az downloads on first use from azurecliextensionsync.blob.core.windows.net, which is blocked by
+the agentic-workflow firewall (the query then fails and the report says 'insufficient permissions'
+even when the Cost Management Reader role IS assigned).
 
 Usage:
   python ops/cost_report.py --subscription <sub-id> --deployment gpt-5.1 \
@@ -33,14 +36,16 @@ def az_cost(subscription: str, days: int) -> dict | None:
     }
     tmp = Path("/tmp/costmgmt-body.json")
     tmp.write_text(json.dumps(body), encoding="utf-8")
-    scope = f"/subscriptions/{subscription}"
+    url = (f"https://management.azure.com/subscriptions/{subscription}"
+           f"/providers/Microsoft.CostManagement/query?api-version=2023-11-01")
     try:
         out = subprocess.run(
-            ["az", "costmanagement", "query", "--scope", scope, "--query-body", f"@{tmp}", "-o", "json"],
-            capture_output=True, text=True, timeout=120,
+            ["az", "rest", "--method", "post", "--url", url, "--body", f"@{tmp}",
+             "--headers", "Content-Type=application/json", "-o", "json"],
+            capture_output=True, text=True, timeout=180,
         )
         if out.returncode != 0:
-            print(f"[cost] az costmanagement failed: {out.stderr.strip()[:400]}")
+            print(f"[cost] Cost Management query failed: {out.stderr.strip()[:400]}")
             return None
         return json.loads(out.stdout)
     except Exception as exc:  # noqa: BLE001

@@ -25,6 +25,7 @@ import os
 import random
 import statistics
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -41,6 +42,8 @@ MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
 # Hard wall-clock budget: stop collecting and still emit a report rather than being killed by the
 # workflow timeout with nothing to show. 0 disables it.
 DEADLINE_MIN = float(os.environ.get("EVAL_DEADLINE_MINUTES", "40"))
+# Per-model cap on the Foundry batch: it retries internally and can hang on auth failures.
+FOUNDRY_TIMEOUT_MIN = float(os.environ.get("EVAL_FOUNDRY_TIMEOUT_MINUTES", "12"))
 _STARTED = time.monotonic()
 
 
@@ -98,10 +101,23 @@ def _call_with_retry(fn):
 
 
 # --------------------------------------------------------------------------- auth / client
-def _token_provider():
-    from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+_TOKEN_PROVIDER = None
 
-    return get_bearer_token_provider(DefaultAzureCredential(), TOKEN_SCOPE)
+
+def _token_provider():
+    """One cached credential for the whole run.
+
+    Creating a fresh DefaultAzureCredential per client re-authenticates through the `az` CLI every
+    time; on a long run the OIDC client assertion behind the CLI session expires and EVERY later
+    stage fails with 'expired Azure CLI assertion'. A single instance caches the access token and
+    refreshes it internally instead.
+    """
+    global _TOKEN_PROVIDER
+    if _TOKEN_PROVIDER is None:
+        from azure.identity import DefaultAzureCredential, get_bearer_token_provider
+
+        _TOKEN_PROVIDER = get_bearer_token_provider(DefaultAzureCredential(), TOKEN_SCOPE)
+    return _TOKEN_PROVIDER
 
 
 def _client(endpoint: str):
@@ -263,11 +279,29 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
     if project:
         kwargs["azure_ai_project"] = project
     print(f"[eval] Foundry evaluation on {results_jsonl} (workers={os.environ['PF_WORKER_COUNT']})")
-    try:
-        result = evaluate(**kwargs)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[eval] Foundry evaluation failed ({exc}); falling back to LLM-judge")
+    # Hard wall-clock bound: promptflow retries internally, so a credential/auth failure inside the
+    # evaluator workers makes evaluate() spin forever and eat the whole phase budget. Run it in a
+    # daemon thread and abandon it on timeout -> LLM-judge fallback still produces a report.
+    budget_s = max(60.0, min(FOUNDRY_TIMEOUT_MIN, max(1.0, DEADLINE_MIN - (time.monotonic() - _STARTED) / 60.0)) * 60.0)
+    box: dict = {}
+
+    def _run():
+        try:
+            box["result"] = evaluate(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = exc
+
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    th.join(budget_s)
+    if th.is_alive():
+        _log(f"[eval] Foundry evaluation exceeded {budget_s/60:.0f}m (likely auth/credential "
+             f"failures retrying inside the workers); abandoning it and using LLM-judge")
         return None
+    if "error" in box:
+        _log(f"[eval] Foundry evaluation failed ({box['error']}); falling back to LLM-judge")
+        return None
+    result = box.get("result")
     metrics = result.get("metrics", {}) if isinstance(result, dict) else {}
     out = {}
     for m in FOUNDRY_METRICS:

@@ -35,8 +35,8 @@ REASONING_FAMILIES = ("gpt-5", "o1", "o3", "o4")
 FOUNDRY_METRICS = ("groundedness", "relevance", "coherence", "fluency")
 # Calls are I/O-bound; run them concurrently or a 100+ case golden set blows the workflow timeout.
 # Size this against the CANDIDATE deployment's quota: a GlobalStandard deployment with 200k TPM /
-# 2000 RPM comfortably takes 12-16 in flight. Lower it only if you see 429s in the results JSONL.
-CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "12"))
+# 2000 RPM comfortably takes 20+ in flight. Lower it only if you see 429s in the results JSONL.
+CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "20"))
 MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
 # Hard wall-clock budget: stop collecting and still emit a report rather than being killed by the
 # workflow timeout with nothing to show. 0 disables it.
@@ -394,7 +394,7 @@ def main() -> int:
     ap.add_argument("--outdir", default="eval/out")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=CONCURRENCY,
-                    help="parallel in-flight calls (default 8, or EVAL_CONCURRENCY)")
+                    help="parallel in-flight calls (default 20, or EVAL_CONCURRENCY)")
     ap.add_argument("--allowed-regressions", type=int, default=0)
     a = ap.parse_args()
 

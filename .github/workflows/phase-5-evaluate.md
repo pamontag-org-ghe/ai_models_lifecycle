@@ -47,7 +47,7 @@ steps:
       echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
       echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
-      echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '12' }}" >> "$GITHUB_ENV"
+      echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '20' }}" >> "$GITHUB_ENV"
       echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '40' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
     run: |
@@ -167,7 +167,7 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
   --limit "$EVAL_LIMIT" \
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
-  # The harness parallelises model + judge calls (--concurrency, default 12 — sized for a 200k TPM /
+  # The harness parallelises model + judge calls (--concurrency, default 20 — sized for a 200k TPM /
   # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
   # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped. `--limit 0`
   # means the whole golden set; set the repo variable EVAL_LIMIT to cap it (Foundry evaluation costs

@@ -42,19 +42,19 @@ def sub(cx, text):
     d.box(cx + 12, CY + 152, CW - 24, 60, text,
           "text;html=1;align=center;verticalAlign=middle;fontSize=14;fontColor=#333333;whiteSpace=wrap;")
 
-c1 = card(CX[0], "1 \u00b7 Detect & Assess", COL[0])
+c1 = card(CX[0], "Detect & Assess", COL[0])
 two_icons(CX[0], GH_DARK, "GitHub", COPILOT, "Copilot")
 sub(CX[0], "Inventory models in code & docs;\nupdate Model Memory")
 
-c2 = card(CX[1], "2 \u00b7 Prepare & Adapt", COL[1])
+c2 = card(CX[1], "Prepare & Adapt", COL[1])
 two_icons(CX[1], GH_DARK, "GitHub", COPILOT, "Copilot")
 sub(CX[1], "Resolve target model; refactor\nAPI calls; open migration PR")
 
-c3 = card(CX[2], "3 \u00b7 Evaluate", COL[2])
+c3 = card(CX[2], "Evaluate", COL[2])
 two_icons(CX[2], I["foundry"], "Azure AI Foundry", I["ml"], "Evaluation SDK")
 sub(CX[2], "Parallel old vs new on the\nGolden Set; regression report")
 
-c4 = card(CX[3], "4 \u00b7 Roll out & Cut over", COL[3])
+c4 = card(CX[3], "Roll out & Cut over", COL[3])
 one_icon(CX[3], I["apim"], "Azure API Management")
 sub(CX[3], "Shadow \u2192 pilot \u2192 gradual;\nthen retire the old model")
 

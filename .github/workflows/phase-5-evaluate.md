@@ -47,7 +47,7 @@ steps:
       echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
       echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
-      echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '12' }}" >> "$GITHUB_ENV"
+      echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '20' }}" >> "$GITHUB_ENV"
       echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '40' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
     run: |
@@ -63,6 +63,8 @@ network:
     - management.azure.com
     - msfoundryswctl.services.ai.azure.com
     - msfoundryswctl.cognitiveservices.azure.com   # current + canary Foundry data-plane
+    - "169.254.169.254"   # IMDS — DefaultAzureCredential probes it before falling back to the az CLI
+    - aka.ms              # Azure SDK / azure-ai-evaluation redirect links
     - python        # PyPI: openai, azure-identity, azure-ai-evaluation, pyyaml
 safe-outputs:
   create-issue:
@@ -167,13 +169,19 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
   --limit "$EVAL_LIMIT" \
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
-  # The harness parallelises model + judge calls (--concurrency, default 12 — sized for a 200k TPM /
+  # The harness parallelises model + judge calls (--concurrency, default 20 — sized for a 200k TPM /
   # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
   # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped. `--limit 0`
   # means the whole golden set; set the repo variable EVAL_LIMIT to cap it (Foundry evaluation costs
   # ~4 judge calls PER CASE PER MODEL, so 120 cases = ~960 judge calls). Run the harness ONCE —
   # never restart it from scratch, and do NOT kill the shell while it is still producing output:
   # a full pass legitimately takes tens of minutes.
+  #
+  # The harness logs timestamped progress, e.g.
+  #   [10:29:19Z + 3.2m] collect[gpt-5]: 60/120 (50%) elapsed=3.1m eta=3.1m
+  #   [10:41:02Z +14.9m] STAGE 2/2 evaluate - Azure AI Foundry (~480 judge calls per model)
+  # Poll that output to report where it is. If the ETA says the run cannot finish inside the phase
+  # timeout, let the built-in deadline handle it (it emits a partial report) instead of killing it.
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 

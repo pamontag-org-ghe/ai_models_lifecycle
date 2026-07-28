@@ -38,6 +38,15 @@ steps:
     run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
   - name: Derive the current model BASE endpoint (strip any /openai/... path) for the harness client
     run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
+  - name: Resolve candidate deployment/endpoint + judge on the runner (the agent previously mis-parsed the Memory table and burned a whole eval run on the wrong candidate)
+    run: |
+      MEM=model-lifecycle/memory/ai-models.md
+      KPI=.github/workflows/lifecycle/config/kpi.yml
+      ROW=$(grep -E '^\| *M[0-9]+ *\|' "$MEM" | grep -i 'canary-deployed' | head -n1)
+      echo "CANDIDATE_DEPLOYMENT=$(echo "$ROW" | awk -F'|' '{gsub(/^ +| +$/,"",$7); print $7}')" >> "$GITHUB_ENV"
+      echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
+      echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
+      echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
     run: |
       python -m pip install --upgrade -q 'httpx<0.28' openai azure-identity pyyaml
@@ -135,12 +144,14 @@ the `genai-eval-harness` skill** (no app code required).
 "$EVAL_PYTHON" -c "import openai, azure.identity, yaml; print('core deps OK')"
 "$EVAL_PYTHON" -c "import azure.ai.evaluation; print('foundry evaluators OK')" || echo 'Foundry SDK missing -> run WITHOUT --use-foundry (LLM-judge fallback)'
 
-# Endpoints/deployments are already in the environment — use them as-is; do NOT invent names:
+# Endpoints/deployments are already in the environment — use them as-is; do NOT invent names and do
+# NOT re-parse the Model Memory table (a workflow step already resolved them):
 #   current DEPLOYMENT = $MODEL_NAME (e.g. gpt-4.1-gs — the DEPLOYMENT, never the model family gpt-4.1)
 #   current ENDPOINT   = $AZURE_FOUNDRY_ENDPOINT (base host, already stripped of any /openai/... path)
-#   candidate DEPLOYMENT + ENDPOINT = the `canary deployment` + `canary endpoint` from the Model
-#     Memory Replacements table (same Foundry account here, so both deployments resolve on it).
+#   candidate          = $CANDIDATE_DEPLOYMENT / $CANDIDATE_ENDPOINT (from the Memory Replacements row)
 #   JUDGE_DEPLOYMENT   = kpi.yml judge.deployment_name
+# Print them once to confirm they are non-empty, then run the harness EXACTLY ONCE. Re-running it
+# after a mistake costs a full evaluation pass and is the main way this phase hits its timeout.
 
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
 COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/genai-eval-harness/scripts/cost_report.py"
@@ -152,10 +163,12 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --current   "$MODEL_NAME"           --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
   --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
+  --limit "$EVAL_LIMIT" \
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
-  # The harness parallelises model + judge calls (default 8 in flight, --concurrency / EVAL_CONCURRENCY).
-  # A 120-case set = ~240 model calls + ~240 judge calls: run it ONCE and let it finish. If the phase
-  # is close to its 30-min timeout, re-run with `--limit 50` rather than restarting the whole harness.
+  # The harness parallelises model + judge calls (--concurrency, default 4) and retries 429/5xx with
+  # backoff. `--limit 0` means the whole golden set; set the repo variable EVAL_LIMIT (e.g. 40) to cap
+  # it when the candidate deployment has little TPM quota, otherwise throttling retries stretch the
+  # run past the 30-min timeout. Run the harness ONCE — never restart it from scratch.
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 

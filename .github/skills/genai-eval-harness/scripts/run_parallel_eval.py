@@ -37,6 +37,14 @@ FOUNDRY_METRICS = ("groundedness", "relevance", "coherence", "fluency")
 # Keep it modest: a fresh deployment has a low TPM quota and long RAG prompts throttle fast (429).
 CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "4"))
 MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
+# Hard wall-clock budget: stop collecting and still emit a report rather than being killed by the
+# workflow timeout with nothing to show. 0 disables it.
+DEADLINE_MIN = float(os.environ.get("EVAL_DEADLINE_MINUTES", "18"))
+_STARTED = time.monotonic()
+
+
+def _out_of_time() -> bool:
+    return DEADLINE_MIN > 0 and (time.monotonic() - _STARTED) / 60.0 > DEADLINE_MIN
 
 
 def _call_with_retry(fn):
@@ -140,6 +148,9 @@ def collect_via_rest(model: str, endpoint: str, rows: list[dict]) -> dict[str, d
     client = _client(endpoint)
 
     def _one(r: dict) -> tuple[str, dict]:
+        if _out_of_time():
+            return str(r["id"]), {"response": "", "error": "skipped: evaluation time budget exhausted",
+                                  "latency_ms": 0.0, "output_tokens": 0, "skipped": True}
         t0 = time.perf_counter()
         resp, err = _call_with_retry(
             lambda: client.chat.completions.create(model=model, messages=_messages(r, model)))
@@ -225,6 +236,8 @@ def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment
     rows = [r for r in rows if r.get("response")]
 
     def _judge(row: dict) -> dict | None:
+        if _out_of_time():
+            return None
         prompt = ("Rate the ANSWER to the QUESTION 1-5 (integers) for relevance, coherence, fluency. "
                   "Reply ONLY JSON: {\"relevance\":n,\"coherence\":n,\"fluency\":n}.\n\n"
                   f"QUESTION:\n{row['query']}\n\nANSWER:\n{row['response']}")
@@ -252,13 +265,15 @@ def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment
 
 
 def latency_stats(timing: dict):
-    lat = [v["latency_ms"] for v in timing.values()] if timing else []
-    toks = [v.get("output_tokens", 0) for v in timing.values()] if timing else []
+    vals = [v for v in timing.values() if not v.get("skipped")] if timing else []
+    lat = [v["latency_ms"] for v in vals]
+    toks = [v.get("output_tokens", 0) for v in vals]
     p95 = statistics.quantiles(lat, n=20)[-1] if len(lat) > 1 else (lat[0] if lat else 0.0)
     errs = [v["error"] for v in timing.values() if v.get("error")] if timing else []
+    skipped = sum(1 for v in timing.values() if v.get("skipped")) if timing else 0
     return {"p50_latency_ms": statistics.median(lat) if lat else 0.0, "p95_latency_ms": p95,
             "avg_output_tokens": statistics.mean(toks) if toks else 0.0,
-            "errors": len(errs), "sample_error": errs[0] if errs else ""}
+            "errors": len(errs), "sample_error": errs[0] if errs else "", "skipped": skipped}
 
 
 # --------------------------------------------------------------------------- report / gate

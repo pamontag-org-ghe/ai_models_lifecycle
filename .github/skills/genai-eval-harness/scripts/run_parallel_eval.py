@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import statistics
 import subprocess
 import time
@@ -33,7 +34,33 @@ TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
 REASONING_FAMILIES = ("gpt-5", "o1", "o3", "o4")
 FOUNDRY_METRICS = ("groundedness", "relevance", "coherence", "fluency")
 # Calls are I/O-bound; run them concurrently or a 100+ case golden set blows the workflow timeout.
-CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "8"))
+# Keep it modest: a fresh deployment has a low TPM quota and long RAG prompts throttle fast (429).
+CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "4"))
+MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
+
+
+def _call_with_retry(fn):
+    """Retry transient failures (429 throttling, 5xx, timeouts) with exponential backoff + jitter.
+
+    Without this, a low-TPM candidate deployment returns 429 for most of the golden set and the
+    report shows ~100% 'errors' with empty responses, which looks like a quality collapse but is
+    pure rate limiting.
+    """
+    delay = 2.0
+    last = None
+    for attempt in range(MAX_RETRIES):
+        try:
+            return fn(), None
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            msg = str(exc)
+            transient = any(t in msg for t in ("429", "rate limit", "Rate limit", "timeout",
+                                               "Timeout", "500", "502", "503", "504"))
+            if not transient or attempt == MAX_RETRIES - 1:
+                break
+            time.sleep(delay + random.uniform(0, 1.0))
+            delay = min(delay * 2, 60.0)
+    return None, last
 
 
 # --------------------------------------------------------------------------- auth / client
@@ -114,15 +141,20 @@ def collect_via_rest(model: str, endpoint: str, rows: list[dict]) -> dict[str, d
 
     def _one(r: dict) -> tuple[str, dict]:
         t0 = time.perf_counter()
-        try:
-            resp = client.chat.completions.create(model=model, messages=_messages(r, model))
-            ans = (resp.choices[0].message.content or "").strip()
-            usage = getattr(resp, "usage", None)
-            return str(r["id"]), {"response": ans, "latency_ms": (time.perf_counter() - t0) * 1000,
-                                  "output_tokens": getattr(usage, "completion_tokens", 0) if usage else 0}
-        except Exception as exc:  # noqa: BLE001
-            return str(r["id"]), {"response": "", "error": str(exc),
-                                  "latency_ms": (time.perf_counter() - t0) * 1000, "output_tokens": 0}
+        resp, err = _call_with_retry(
+            lambda: client.chat.completions.create(model=model, messages=_messages(r, model)))
+        lat = (time.perf_counter() - t0) * 1000
+        if err is not None:
+            return str(r["id"]), {"response": "", "error": str(err), "latency_ms": lat,
+                                  "output_tokens": 0}
+        ans = (resp.choices[0].message.content or "").strip()
+        usage = getattr(resp, "usage", None)
+        out = {"response": ans, "latency_ms": lat,
+               "output_tokens": getattr(usage, "completion_tokens", 0) if usage else 0}
+        if not ans:
+            # reasoning models can burn the whole budget on reasoning tokens and return no content
+            out["error"] = f"empty content (finish_reason={getattr(resp.choices[0], 'finish_reason', '?')})"
+        return str(r["id"]), out
 
     print(f"[collect] {model}: {len(rows)} cases with concurrency={CONCURRENCY}")
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
@@ -142,10 +174,16 @@ def collect(golden, model, endpoint, rows, cmd, out_path):
     with open(out_path, "w", encoding="utf-8") as fh:
         for r in rows:
             rid = str(r["id"])
-            fh.write(json.dumps({
+            rec = {
                 "id": rid, "query": _query(r), "context": _context(r) or _query(r),
                 "ground_truth": _ground_truth(r) or _query(r), "response": answers.get(rid, ""),
-            }) + "\n")
+            }
+            # keep the failure reason IN the committed evidence: an empty `response` alone is
+            # indistinguishable between throttling, a 400 on call shape and a real bad answer.
+            err = (timing.get(rid) or {}).get("error")
+            if err:
+                rec["error"] = err
+            fh.write(json.dumps(rec) + "\n")
     return timing
 
 
@@ -190,9 +228,12 @@ def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment
         prompt = ("Rate the ANSWER to the QUESTION 1-5 (integers) for relevance, coherence, fluency. "
                   "Reply ONLY JSON: {\"relevance\":n,\"coherence\":n,\"fluency\":n}.\n\n"
                   f"QUESTION:\n{row['query']}\n\nANSWER:\n{row['response']}")
+        resp, err = _call_with_retry(
+            lambda: client.chat.completions.create(model=judge_deployment,
+                                                   messages=[{"role": "user", "content": prompt}]))
+        if err is not None:
+            return None
         try:
-            resp = client.chat.completions.create(model=judge_deployment,
-                                                  messages=[{"role": "user", "content": prompt}])
             txt = (resp.choices[0].message.content or "").strip()
             return json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
         except Exception:  # noqa: BLE001
@@ -214,9 +255,10 @@ def latency_stats(timing: dict):
     lat = [v["latency_ms"] for v in timing.values()] if timing else []
     toks = [v.get("output_tokens", 0) for v in timing.values()] if timing else []
     p95 = statistics.quantiles(lat, n=20)[-1] if len(lat) > 1 else (lat[0] if lat else 0.0)
+    errs = [v["error"] for v in timing.values() if v.get("error")] if timing else []
     return {"p50_latency_ms": statistics.median(lat) if lat else 0.0, "p95_latency_ms": p95,
             "avg_output_tokens": statistics.mean(toks) if toks else 0.0,
-            "errors": sum(1 for v in timing.values() if v.get("error")) if timing else 0}
+            "errors": len(errs), "sample_error": errs[0] if errs else ""}
 
 
 # --------------------------------------------------------------------------- report / gate
@@ -239,6 +281,10 @@ def write_report(path, current, candidate, cur_q, cand_q, cur_l, cand_l, n, use_
         f"| avg output tokens | {cur_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']-cur_l['avg_output_tokens']:+.0f} |",
         f"| errors | {cur_l['errors']} | {cand_l['errors']} | {cand_l['errors']-cur_l['errors']:+d} |", "",
     ]
+    for label, stats in (("current", cur_l), ("candidate", cand_l)):
+        if stats.get("errors") and stats.get("sample_error"):
+            lines += [f"> ⚠️ **{label}**: {stats['errors']} failed call(s). Example error: "
+                      f"`{stats['sample_error'][:300]}`", ""]
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 

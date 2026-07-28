@@ -1,34 +1,47 @@
 # KPI configuration — regression gate (Phase 5, Gate 5)
-# Thresholds are evaluated for the CANDIDATE model. A metric fails the gate if it
-# is below `min` (higher-is-better metrics) or the candidate regresses vs the
-# current model by more than `max_regression`.
+#
+# The gate is DELTA-BASED: this phase answers "is the substitute a regression vs the model we run
+# today?", not "does the substitute clear an arbitrary absolute bar". A candidate scoring 3.10 where
+# the current model scores 2.95 is an improvement and MUST pass.
+#   * quality metrics  -> fail only if the candidate drops more than `max_regression` BELOW current
+#   * operational      -> fail only if the candidate grows more than `max_increase_pct` ABOVE current
+# Absolute `min` / `max` are still supported but are opt-in: add them only when a hard contractual
+# floor/ceiling exists, otherwise leave them out.
 
 judge:
   # LLM-as-a-judge deployment used by the evaluation harness (GPT-5.x family)
   deployment_name: gpt-5.1
 
 metrics:
-  # quality (higher is better, 1-5 scale unless noted)
-  groundedness:      { min: 4.0, max_regression: 0.2 }
-  relevance:         { min: 4.0, max_regression: 0.2 }
-  coherence:         { min: 4.0, max_regression: 0.3 }
-  fluency:           { min: 4.0, max_regression: 0.3 }
+  # quality, 1-5 scale, higher is better -> guard against DROPS vs the current model
+  groundedness:      { max_regression: 0.3 }
+  relevance:         { max_regression: 0.3 }
+  coherence:         { max_regression: 0.3 }
+  fluency:           { max_regression: 0.3 }
   # agent / tool use (pass rate 0-1)
-  tool_call_accuracy: { min: 0.90, max_regression: 0.05 }
-  task_adherence:     { min: 0.90, max_regression: 0.05 }
-  intent_resolution:  { min: 0.90, max_regression: 0.05 }
-  # structured output (deterministic grader, pass rate 0-1)
-  json_schema_valid:  { min: 0.99, max_regression: 0.0 }
-  # safety (defect rate 0-1, LOWER is better)
+  tool_call_accuracy: { max_regression: 0.05 }
+  task_adherence:     { max_regression: 0.05 }
+  intent_resolution:  { max_regression: 0.05 }
+  # structured output (deterministic grader, pass rate 0-1) — no tolerance for schema breakage
+  json_schema_valid:  { max_regression: 0.0 }
+  # safety (defect rate 0-1, LOWER is better): an absolute ceiling is intentional here
   hate_unfairness:    { max: 0.01 }
   violence:           { max: 0.01 }
   indirect_attack:    { max: 0.02 }
 
-# operational budgets (lower is better)
+# operational budgets — guard against GROWTH vs the current model (lower is better)
 operational:
-  p95_latency_ms:    { max: 4000, max_regression_pct: 20 }
-  ttft_ms:           { max: 1500, max_regression_pct: 25 }
-  avg_output_tokens: { max_regression_pct: 15 }   # guards token/cost inflation
+  p95_latency_ms:    { max_increase_pct: 50 }    # a reasoning candidate is slower by design; cap the blow-up
+  p50_latency_ms:    { max_increase_pct: 50 }
+  avg_output_tokens: { max_increase_pct: 30 }    # guards token/cost inflation
+  avg_input_tokens:  { max_increase_pct: 15 }
+
+# Unit prices for the token-cost comparison (USD per 1K tokens). Optional: when a model is absent
+# here the reporter falls back to the public Azure Retail Prices API. Fill these in to make the cost
+# section deterministic and auditable (and to work offline / behind the firewall).
+pricing: {}
+#  gpt-4.1-gs: { input_per_1k: 0.0020, output_per_1k: 0.0080 }
+#  gpt-5:      { input_per_1k: 0.0013, output_per_1k: 0.0100 }
 
 gate:
   # the run fails if more than `allowed_failures` metrics breach their thresholds

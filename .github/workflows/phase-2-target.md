@@ -73,6 +73,9 @@ tools:
 
 # Phase 2 — Target & Deploy
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** for every model near retirement, resolve a **documented replacement**, record it in the
 Model Memory, and provision a **canary** deployment of the replacement.
 

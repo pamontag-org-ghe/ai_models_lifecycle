@@ -54,6 +54,9 @@ tools:
 
 # Phase 1 — Audit model (Copilot coding agent)
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** know exactly which AI models the project uses and flag any nearing retirement. Maintain the **Model Memory** file.
 
 ## Coding-agent analysis

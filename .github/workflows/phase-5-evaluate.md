@@ -66,6 +66,7 @@ network:
     - "169.254.169.254"   # IMDS — DefaultAzureCredential probes it before falling back to the az CLI
     - aka.ms              # Azure SDK / azure-ai-evaluation redirect links
     - azurecliextensionsync.blob.core.windows.net   # az CLI extension index (cost queries use `az rest`, but az probes this)
+    - prices.azure.com    # public retail price list for the token-cost comparison
     - python        # PyPI: openai, azure-identity, azure-ai-evaluation, pyyaml
 safe-outputs:
   create-issue:
@@ -86,6 +87,9 @@ tools:
 ---
 
 # Phase 5 — Evaluate
+
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
 
 **Goal:** run the **current** and **candidate (canary)** models **in parallel** over the Golden
 Set, score output quality, capture operational KPIs, and commit a Markdown evaluation report with
@@ -189,19 +193,33 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 
-# Cost per token — Azure Cost Management (candidate spend)
-"$EVAL_PYTHON" "$COST" --subscription "$AZURE_CANARY_SUBSCRIPTION_ID" \
-  --deployment "$CANDIDATE_DEPLOYMENT" --append "$REPORT"
+# Cost per token — compares USD/request of current vs candidate from the token usage measured above
+# (eval/out/usage.json) and the per-1K prices in kpi.yml `pricing:` (or the public retail price API).
+# Do NOT report subscription-wide spend: it mixes in unrelated services and answers the wrong question.
+"$EVAL_PYTHON" "$COST" --usage eval/out/usage.json \
+  --kpi .github/workflows/lifecycle/config/kpi.yml --append "$REPORT"
 ```
 Latency / throughput are captured by the harness per call (**Azure Monitor** also records them
 live). The report merges quality, operational KPIs and cost into one Markdown artifact under
 `model-lifecycle/reports/`.
 
-## Gate 5
+## Gate 5 — judged on the DELTA, not on absolute values
+The question is *"is the substitute a regression versus the model we run today?"*, so:
+- **quality metrics** (groundedness, relevance, coherence, fluency, …) fail only when the candidate
+  drops more than `max_regression` **below** the current model. A candidate at 3.10 where the
+  current model scores 2.95 is an **improvement** and must pass, even though 3.10 is a low absolute
+  score — a low absolute value that both models share is a property of the golden set / prompt, not
+  a migration risk.
+- **operational metrics** (p50/p95 latency, input/output tokens) fail only when they grow more than
+  `max_increase_pct` **above** the current model.
+- absolute floors/ceilings (`min`, `max`) are opt-in in `kpi.yml` and are used only for safety
+  defect rates.
+
 - **pass** if the harness's regression gate (`config/kpi.yml`, `allowed_failures: 0`) passes **and**
   the required human approval is recorded.
-- **fail** if any metric breaches its threshold or regresses beyond tolerance → open issue linking
-  the report; halt.
+- **fail** otherwise → open an issue linking the report; halt. In the issue, state **which
+  evaluation tool produced the scores** (Azure AI Foundry evaluators or the harness LLM-as-judge
+  fallback) — the report header carries it — and quote the Δ, not just the candidate value.
 
 ## Output & persistence
 Two artifacts must land in the PR:

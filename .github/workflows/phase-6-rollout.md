@@ -46,6 +46,9 @@ tools:
 
 # Phase 6 — Rollout
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** progressively deliver the candidate model through Azure API Management per `config/rollout.yml`, monitoring live performance in Azure.
 
 > Use the **`aoai-migration-plan`** skill for phased-rollout structure (shadow → pilot → gradual),

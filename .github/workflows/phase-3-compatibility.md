@@ -75,6 +75,9 @@ tools:
 
 # Phase 3 — Compatibility (Copilot coding agent)
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** determine whether swapping to the **substitute** recorded in the Model Memory is
 compatible with the existing application. **Always** produce a compatibility report. If a refactor
 is required, migrate a **copy** of the application so it works against the substitute model, verify

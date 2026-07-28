@@ -52,6 +52,9 @@ tools:
 
 # Phase 7 — Cutover
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** switch 100% of traffic to the candidate model and retire the current one, on the schedule in `config/cutover.yml`, with monitored verification and instant rollback.
 
 ## How the agent runs this phase

@@ -115,13 +115,15 @@ skill). Otherwise omit both and let the built-in caller handle both models.
 Use the repo's `eval/run_parallel_eval.py` if present; **otherwise run the generic one shipped in
 the `genai-eval-harness` skill** (no app code required):
 ```bash
-# Install the eval dependencies with ONE pinned, binary-only command (the agent runs inside a
-# network-isolated sandbox, so host-side installs are NOT visible here — the agent must install).
-# Run it EXACTLY ONCE; do NOT retry with different versions or add source builds (that thrash blew
-# the timeout before). PyPI (files.pythonhosted.org) is whitelisted; the 30-min timeout covers it.
-python -m pip install --only-binary=:all: openai azure-identity azure-ai-evaluation pyyaml
-# If (and only if) azure-ai-evaluation still can't import, run WITHOUT --use-foundry (LLM-judge
-# fallback, which needs only openai) rather than looping on pip.
+# Install eval deps in TWO steps (the agent runs in a network-isolated sandbox; host installs are
+# NOT visible here). Run each ONCE, no retry loops:
+#   1) core deps needed for the model calls + LLM-judge fallback. Pin httpx<0.28 (newer httpx breaks
+#      the openai SDK). Do NOT use --only-binary here (it aborts the whole install if any transitive
+#      dep lacks a wheel).
+#   2) the Foundry evaluator SDK, BEST-EFFORT: if it fails to install/import, continue and run the
+#      harness WITHOUT --use-foundry (the built-in LLM-judge fallback needs only openai).
+python -m pip install -q 'httpx<0.28' openai azure-identity pyyaml
+python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation unavailable — LLM-judge fallback will be used'
 
 # Endpoints/deployments are already in the environment — use them as-is; do NOT invent names:
 #   current DEPLOYMENT = $MODEL_NAME (e.g. gpt-4.1-gs — the DEPLOYMENT, never the model family gpt-4.1)

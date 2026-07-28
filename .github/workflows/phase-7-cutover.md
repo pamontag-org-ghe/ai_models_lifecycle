@@ -15,7 +15,7 @@ engine:
 env:
   AZURE_CONFIG_DIR: ${{ github.workspace }}/.azure
   AZURE_CORE_COLLECT_TELEMETRY: "false"
-  AZURE_FOUNDRY_ENDPOINT: ${{ vars.AZURE_FOUNDRY_ENDPOINT }}
+  MODEL_ENDPOINT: ${{ vars.MODEL_ENDPOINT }}                     # data-plane endpoint (may include an /openai/... path)
   USE_FOUNDRY_EVALUATION: ${{ vars.USE_FOUNDRY_EVALUATION }}
 steps:
   - name: Azure login (OIDC → DefaultAzureCredential / az CLI)
@@ -24,6 +24,8 @@ steps:
       client-id: ${{ vars.AZURE_CLIENT_ID }}
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  - name: Derive the BASE data-plane endpoint (strip any /openai/... path) for the smoke harness
+    run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
 network:
   allowed:
     - defaults
@@ -54,11 +56,14 @@ az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
   --api-id "$APIM_API_ID" --set 'properties.value=@cutover-policy.xml'
 
 # 2) post-switch smoke run over the golden set (generic harness: the repo's if present,
-#    otherwise the one shipped in the genai-eval-harness skill). $TARGET_MODEL, its endpoint
-#    and the judge are read from the Model Memory + kpi.yml.
+#    otherwise the one shipped in the genai-eval-harness skill). The TARGET is the now-live
+#    SUBSTITUTE: TARGET_MODEL = the substitute DEPLOYMENT (e.g. gpt-5) from the Model Memory,
+#    TARGET_ENDPOINT = $AZURE_FOUNDRY_ENDPOINT (base host, derived from MODEL_ENDPOINT). The judge
+#    is read from kpi.yml.
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
-# Install smoke-eval deps ONCE (the agent runs in a network-isolated sandbox; install here, don't retry)
-python -m pip install --only-binary=:all: openai azure-identity azure-ai-evaluation pyyaml
+# Install smoke-eval deps in two steps, each ONCE (sandbox is isolated; core first, Foundry SDK best-effort)
+python -m pip install -q 'httpx<0.28' openai azure-identity pyyaml
+python -m pip install -q azure-ai-evaluation || echo 'azure-ai-evaluation unavailable — LLM-judge fallback will be used'
 python "$HARNESS" --golden eval/golden_dataset.jsonl \
   --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
   --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \

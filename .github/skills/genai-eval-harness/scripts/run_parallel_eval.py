@@ -192,17 +192,19 @@ def collect_via_rest(model: str, endpoint: str, rows: list[dict]) -> dict[str, d
     def _one(r: dict) -> tuple[str, dict]:
         if _out_of_time():
             return str(r["id"]), {"response": "", "error": "skipped: evaluation time budget exhausted",
-                                  "latency_ms": 0.0, "output_tokens": 0, "skipped": True}
+                                  "latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0,
+                                  "skipped": True}
         t0 = time.perf_counter()
         resp, err = _call_with_retry(
             lambda: client.chat.completions.create(model=model, messages=_messages(r, model)))
         lat = (time.perf_counter() - t0) * 1000
         if err is not None:
             return str(r["id"]), {"response": "", "error": str(err), "latency_ms": lat,
-                                  "output_tokens": 0}
+                                  "input_tokens": 0, "output_tokens": 0}
         ans = (resp.choices[0].message.content or "").strip()
         usage = getattr(resp, "usage", None)
         out = {"response": ans, "latency_ms": lat,
+               "input_tokens": getattr(usage, "prompt_tokens", 0) if usage else 0,
                "output_tokens": getattr(usage, "completion_tokens", 0) if usage else 0}
         if not ans:
             # reasoning models can burn the whole budget on reasoning tokens and return no content
@@ -375,21 +377,36 @@ def latency_stats(timing: dict):
     vals = [v for v in timing.values() if not v.get("skipped")] if timing else []
     lat = [v["latency_ms"] for v in vals]
     toks = [v.get("output_tokens", 0) for v in vals]
+    intoks = [v.get("input_tokens", 0) for v in vals]
     p95 = statistics.quantiles(lat, n=20)[-1] if len(lat) > 1 else (lat[0] if lat else 0.0)
     errs = [v["error"] for v in timing.values() if v.get("error")] if timing else []
     skipped = sum(1 for v in timing.values() if v.get("skipped")) if timing else 0
     return {"p50_latency_ms": statistics.median(lat) if lat else 0.0, "p95_latency_ms": p95,
             "avg_output_tokens": statistics.mean(toks) if toks else 0.0,
+            "avg_input_tokens": statistics.mean(intoks) if intoks else 0.0,
+            "total_input_tokens": sum(intoks), "total_output_tokens": sum(toks),
+            "calls": len(vals),
             "errors": len(errs), "sample_error": errs[0] if errs else "", "skipped": skipped}
 
 
 # --------------------------------------------------------------------------- report / gate
-def write_report(path, current, candidate, cur_q, cand_q, cur_l, cand_l, n, use_foundry, outdir):
+def write_report(path, current, candidate, cur_q, cand_q, cur_l, cand_l, n, use_foundry, outdir,
+                 evaluator_note=""):
     metrics = sorted(set(cur_q) | set(cand_q))
+    tool = ("Azure AI Foundry Evaluation (`azure-ai-evaluation`)" if use_foundry
+            else "built-in LLM-as-judge (harness fallback)")
     lines = [
         f"# Model evaluation report — {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}", "",
-        f"Golden set: **{n}** cases · evaluator: "
-        f"**{'Azure AI Foundry Evaluation' if use_foundry else 'LLM-as-judge (fallback)'}**.", "",
+        f"| | |", "|---|---|",
+        f"| **Evaluation tool** | {tool} |",
+        f"| **Golden set** | {n} cases |",
+        f"| **Current model** | `{current}` |",
+        f"| **Candidate model** | `{candidate}` |",
+        "",
+    ]
+    if evaluator_note:
+        lines += [f"> ℹ️ {evaluator_note}", ""]
+    lines += [
         f"Response datasets: `{outdir}/current-results.jsonl`, `{outdir}/candidate-results.jsonl`.", "",
         f"| Metric | Current `{current}` | Candidate `{candidate}` | Δ |",
         "|--------|------|------|---|",
@@ -397,11 +414,18 @@ def write_report(path, current, candidate, cur_q, cand_q, cur_l, cand_l, n, use_
     for m in metrics:
         a, b = cur_q.get(m, 0.0), cand_q.get(m, 0.0)
         lines.append(f"| {m} | {a:.2f} | {b:.2f} | {b - a:+.2f} |")
+
+    def _pct(cur, cand):
+        return f"{(cand - cur) / cur * 100:+.0f}%" if cur else "n/a"
+
     lines += [
-        f"| p50 latency (ms) | {cur_l['p50_latency_ms']:.0f} | {cand_l['p50_latency_ms']:.0f} | {cand_l['p50_latency_ms']-cur_l['p50_latency_ms']:+.0f} |",
-        f"| p95 latency (ms) | {cur_l['p95_latency_ms']:.0f} | {cand_l['p95_latency_ms']:.0f} | {cand_l['p95_latency_ms']-cur_l['p95_latency_ms']:+.0f} |",
-        f"| avg output tokens | {cur_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']-cur_l['avg_output_tokens']:+.0f} |",
+        f"| p50 latency (ms) | {cur_l['p50_latency_ms']:.0f} | {cand_l['p50_latency_ms']:.0f} | {cand_l['p50_latency_ms']-cur_l['p50_latency_ms']:+.0f} ({_pct(cur_l['p50_latency_ms'], cand_l['p50_latency_ms'])}) |",
+        f"| p95 latency (ms) | {cur_l['p95_latency_ms']:.0f} | {cand_l['p95_latency_ms']:.0f} | {cand_l['p95_latency_ms']-cur_l['p95_latency_ms']:+.0f} ({_pct(cur_l['p95_latency_ms'], cand_l['p95_latency_ms'])}) |",
+        f"| avg input tokens | {cur_l['avg_input_tokens']:.0f} | {cand_l['avg_input_tokens']:.0f} | {cand_l['avg_input_tokens']-cur_l['avg_input_tokens']:+.0f} ({_pct(cur_l['avg_input_tokens'], cand_l['avg_input_tokens'])}) |",
+        f"| avg output tokens | {cur_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']:.0f} | {cand_l['avg_output_tokens']-cur_l['avg_output_tokens']:+.0f} ({_pct(cur_l['avg_output_tokens'], cand_l['avg_output_tokens'])}) |",
         f"| errors | {cur_l['errors']} | {cand_l['errors']} | {cand_l['errors']-cur_l['errors']:+d} |", "",
+        "Quality metrics are scored 1-5 (higher is better); the gate judges the **Δ vs the current "
+        "model**, not the absolute value.", "",
     ]
     for label, stats in (("current", cur_l), ("candidate", cand_l)):
         if stats.get("errors") and stats.get("sample_error"):
@@ -411,7 +435,16 @@ def write_report(path, current, candidate, cur_q, cand_q, cur_l, cand_l, n, use_
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def check_regressions(cur_q, cand_q, cand_l, kpi_path, allowed):
+def check_regressions(cur_q, cand_q, cur_l, cand_l, kpi_path, allowed):
+    """Gate on the DELTA vs the current model, not on absolute values.
+
+    Rationale: the question this phase answers is "is the substitute a regression?", so a candidate
+    that scores 3.10 where the current model scores 2.95 is an IMPROVEMENT and must pass, even if an
+    arbitrary absolute floor says 4.0. Quality metrics therefore fail only when they drop more than
+    `max_regression` below the current model; operational metrics (latency, tokens) fail only when
+    they grow more than `max_increase_pct` above it. Absolute `min`/`max` remain supported but are
+    OPT-IN (only enforced when explicitly present in kpi.yml).
+    """
     breaches, notes = 0, []
     try:
         import yaml  # type: ignore
@@ -419,18 +452,41 @@ def check_regressions(cur_q, cand_q, cand_l, kpi_path, allowed):
         thr, op = kpi.get("metrics", {}), kpi.get("operational", {})
     except Exception:  # noqa: BLE001
         thr, op = {}, {}
-    for m, cfg in thr.items():
-        if m not in cand_q:
+
+    for m, cfg in (thr or {}).items():
+        if m not in cand_q or not isinstance(cfg, dict):
             continue
-        if "min" in cfg and cand_q[m] < cfg["min"]:
+        cur, cand = cur_q.get(m, 0.0), cand_q[m]
+        delta = cand - cur
+        if "max_regression" in cfg and -delta > cfg["max_regression"]:
             breaches += 1
-            notes.append(f"{m} {cand_q[m]:.2f} < min {cfg['min']}")
-        if "max_regression" in cfg and (cur_q.get(m, 0) - cand_q[m]) > cfg["max_regression"]:
+            notes.append(f"{m} regressed {delta:+.2f} ({cur:.2f} -> {cand:.2f}), "
+                         f"max allowed drop {cfg['max_regression']}")
+        elif delta >= 0:
+            notes.append(f"OK {m} {delta:+.2f} (improved or equal)")
+        if "min" in cfg and cand < cfg["min"]:      # opt-in absolute floor
             breaches += 1
-            notes.append(f"{m} regressed {cur_q.get(m,0):.2f}->{cand_q[m]:.2f}")
-    if op.get("p95_latency_ms", {}).get("max") and cand_l["p95_latency_ms"] > op["p95_latency_ms"]["max"]:
-        breaches += 1
-        notes.append(f"p95 {cand_l['p95_latency_ms']:.0f}ms > max {op['p95_latency_ms']['max']}")
+            notes.append(f"{m} {cand:.2f} < absolute min {cfg['min']}")
+        if "max" in cfg and cand > cfg["max"]:      # lower-is-better metrics (safety defect rates)
+            breaches += 1
+            notes.append(f"{m} {cand:.3f} > absolute max {cfg['max']}")
+
+    _OPS = {"p95_latency_ms": "p95_latency_ms", "p50_latency_ms": "p50_latency_ms",
+            "avg_output_tokens": "avg_output_tokens", "avg_input_tokens": "avg_input_tokens"}
+    for key, stat in _OPS.items():
+        cfg = (op or {}).get(key)
+        if not isinstance(cfg, dict):
+            continue
+        cur, cand = cur_l.get(stat, 0.0), cand_l.get(stat, 0.0)
+        if "max_increase_pct" in cfg and cur > 0:
+            inc = (cand - cur) / cur * 100.0
+            if inc > cfg["max_increase_pct"]:
+                breaches += 1
+                notes.append(f"{key} +{inc:.0f}% ({cur:.0f} -> {cand:.0f}), "
+                             f"max allowed +{cfg['max_increase_pct']}%")
+        if "max" in cfg and cand > cfg["max"]:      # opt-in absolute ceiling
+            breaches += 1
+            notes.append(f"{key} {cand:.0f} > absolute max {cfg['max']}")
     return breaches, notes
 
 
@@ -473,10 +529,15 @@ def main() -> int:
 
     _log(f"STAGE 2/2 evaluate — {'Azure AI Foundry' if use_foundry else 'LLM-judge'} "
          f"(~{4*len(rows)} judge calls per model with Foundry)")
+    evaluator_note = ""
     if use_foundry:
         cur_q = evaluate_foundry(cur_jsonl, judge_ep, judge)
         if cur_q is None:
             use_foundry = False
+            evaluator_note = ("Azure AI Foundry evaluators returned no usable metrics (or timed out) "
+                              "for this run, so the harness scored the responses with its built-in "
+                              "LLM-as-judge instead. Scores are comparable within this report but not "
+                              "directly comparable with a Foundry-scored run.")
         else:
             _log("evaluate — current model scored")
     if use_foundry:
@@ -488,8 +549,20 @@ def main() -> int:
     _log("STAGE 2/2 evaluate — done")
 
     cur_l, cand_l = latency_stats(cur_t), latency_stats(cand_t)
-    write_report(a.report, a.current, a.candidate, cur_q, cand_q, cur_l, cand_l, len(rows), use_foundry, a.outdir)
-    breaches, notes = check_regressions(cur_q, cand_q, cand_l, a.kpi, a.allowed_regressions)
+    # token usage drives the cost-per-token comparison appended by cost_report.py
+    usage = {"current": {"model": a.current, **{k: cur_l[k] for k in
+                         ("avg_input_tokens", "avg_output_tokens", "total_input_tokens",
+                          "total_output_tokens", "calls")}},
+             "candidate": {"model": a.candidate, **{k: cand_l[k] for k in
+                           ("avg_input_tokens", "avg_output_tokens", "total_input_tokens",
+                            "total_output_tokens", "calls")}}}
+    Path(a.outdir).mkdir(parents=True, exist_ok=True)
+    Path(f"{a.outdir}/usage.json").write_text(json.dumps(usage, indent=2), encoding="utf-8")
+    _log(f"token usage written to {a.outdir}/usage.json")
+
+    write_report(a.report, a.current, a.candidate, cur_q, cand_q, cur_l, cand_l, len(rows),
+                 use_foundry, a.outdir, evaluator_note)
+    breaches, notes = check_regressions(cur_q, cand_q, cur_l, cand_l, a.kpi, a.allowed_regressions)
     with open(a.report, "a", encoding="utf-8") as fh:
         fh.write(f"\n**Regression gate:** {'PASS' if breaches <= a.allowed_regressions else 'FAIL'} "
                  f"({breaches} breach(es)){' - ' + '; '.join(notes) if notes else ''}\n")

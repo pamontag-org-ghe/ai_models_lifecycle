@@ -52,6 +52,9 @@ tools:
 
 # Phase 4 — Golden set
 
+> **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
+> neutral English**, regardless of the language of any file or comment you read.
+
 **Goal:** guarantee a **regression-test baseline** exists before any evaluation runs. The pipeline
 is **generic** — it does not assume any app-specific dataset builder. The golden set lives at
 **`eval/golden_dataset.jsonl`** and must contain **≥ 100** cases.

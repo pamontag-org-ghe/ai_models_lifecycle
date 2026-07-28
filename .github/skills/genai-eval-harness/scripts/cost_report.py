@@ -1,94 +1,149 @@
-"""Generic Azure Cost Management reporter (application-agnostic).
+"""Token-cost comparison between the CURRENT and the CANDIDATE model (application-agnostic).
 
-Queries actual cost for a subscription (optionally scoped to a Cognitive Services / Foundry
-account or deployment) over a time window and appends a cost section to a Markdown report.
-Keyless: relies on the ambient `az` CLI login (DefaultAzureCredential). It calls the Cost
-Management REST API through `az rest`, NOT `az costmanagement` — the latter is a CLI *extension*
-that az downloads on first use from azurecliextensionsync.blob.core.windows.net, which is blocked by
-the agentic-workflow firewall (the query then fails and the report says 'insufficient permissions'
-even when the Cost Management Reader role IS assigned).
+The question this section must answer is **"how much more (or less) does one request cost after the
+migration?"** — not "what did the whole subscription spend". Subscription-level Cost Management
+totals mix in every unrelated service (Defender, App Service, networking, ...) and are useless for a
+model-migration decision, so this script works from the ACTUAL token usage measured during the
+evaluation run (`eval/out/usage.json`, written by run_parallel_eval.py) and multiplies it by the
+per-1K-token unit prices of the two models.
+
+Unit prices are resolved in this order:
+  1. `--prices` JSON file or the `pricing:` block of kpi.yml (explicit, auditable, offline);
+  2. the public Azure Retail Prices API (no auth) when reachable;
+  3. otherwise the section reports token usage only and states that prices were unavailable.
 
 Usage:
-  python ops/cost_report.py --subscription <sub-id> --deployment gpt-5.1 \
-    --append model-lifecycle/reports/eval-2026-01-01.md --days 7
+  python cost_report.py --usage eval/out/usage.json \
+    --kpi .github/workflows/lifecycle/config/kpi.yml \
+    --append model-lifecycle/reports/eval-2026-01-01.md
 """
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
-from datetime import date, timedelta
 from pathlib import Path
 
+RETAIL_API = "https://prices.azure.com/api/retail/prices"
 
-def az_cost(subscription: str, days: int) -> dict | None:
-    end = date.today()
-    start = end - timedelta(days=days)
-    body = {
-        "type": "ActualCost",
-        "timeframe": "Custom",
-        "timePeriod": {"from": start.isoformat(), "to": end.isoformat()},
-        "dataset": {
-            "granularity": "None",
-            "aggregation": {"totalCost": {"name": "Cost", "function": "Sum"}},
-            "grouping": [{"type": "Dimension", "name": "ServiceName"}],
-        },
-    }
-    tmp = Path("/tmp/costmgmt-body.json")
-    tmp.write_text(json.dumps(body), encoding="utf-8")
-    url = (f"https://management.azure.com/subscriptions/{subscription}"
-           f"/providers/Microsoft.CostManagement/query?api-version=2023-11-01")
+
+def _load_prices_from_kpi(kpi_path: str) -> dict:
     try:
-        out = subprocess.run(
-            ["az", "rest", "--method", "post", "--url", url, "--body", f"@{tmp}",
-             "--headers", "Content-Type=application/json", "-o", "json"],
-            capture_output=True, text=True, timeout=180,
-        )
-        if out.returncode != 0:
-            print(f"[cost] Cost Management query failed: {out.stderr.strip()[:400]}")
-            return None
-        return json.loads(out.stdout)
+        import yaml  # type: ignore
+
+        kpi = yaml.safe_load(Path(kpi_path).read_text(encoding="utf-8")) or {}
+        return kpi.get("pricing", {}) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _retail_price(model: str, region: str) -> dict | None:
+    """Best-effort lookup of input/output USD per 1K tokens from the public retail price list."""
+    try:
+        import urllib.parse
+        import urllib.request
+
+        flt = (f"serviceName eq 'Cognitive Services' and armRegionName eq '{region}' "
+               f"and contains(meterName, '{model}')")
+        url = f"{RETAIL_API}?$filter={urllib.parse.quote(flt)}"
+        with urllib.request.urlopen(url, timeout=30) as resp:  # noqa: S310
+            data = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
-        print(f"[cost] cost query error: {exc}")
+        print(f"[cost] retail price lookup failed for {model}: {exc}")
         return None
+    inp = out = None
+    for item in data.get("Items", []):
+        meter = (item.get("meterName") or "").lower()
+        price = item.get("retailPrice")
+        if not isinstance(price, (int, float)):
+            continue
+        if inp is None and ("inp" in meter or "prompt" in meter):
+            inp = float(price)
+        if out is None and ("outp" in meter or "compl" in meter):
+            out = float(price)
+    return {"input_per_1k": inp or 0.0, "output_per_1k": out or 0.0} if (inp or out) else None
 
 
-def rows_from(result: dict) -> list[tuple[str, float, str]]:
-    cols = [c["name"] for c in result.get("properties", {}).get("columns", [])]
-    ci_cost = cols.index("Cost") if "Cost" in cols else 0
-    ci_cur = cols.index("Currency") if "Currency" in cols else None
-    ci_svc = cols.index("ServiceName") if "ServiceName" in cols else None
-    out = []
-    for row in result.get("properties", {}).get("rows", []):
-        svc = row[ci_svc] if ci_svc is not None else "(all)"
-        cur = row[ci_cur] if ci_cur is not None else ""
-        out.append((str(svc), float(row[ci_cost]), str(cur)))
-    return out
+def _prices_for(model: str, overrides: dict, region: str) -> dict | None:
+    if model in overrides:
+        return overrides[model]
+    return _retail_price(model, region)
+
+
+def _cost(usage: dict, price: dict | None) -> float | None:
+    if not price:
+        return None
+    i = price.get("input_per_1k") or 0.0
+    o = price.get("output_per_1k") or 0.0
+    return usage.get("avg_input_tokens", 0) / 1000 * i + usage.get("avg_output_tokens", 0) / 1000 * o
+
+
+def _pct(cur, cand) -> str:
+    return f"{(cand - cur) / cur * 100:+.0f}%" if cur else "n/a"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Append an Azure Cost Management section to a report.")
-    ap.add_argument("--subscription", required=True)
-    ap.add_argument("--deployment", default="")
+    ap = argparse.ArgumentParser(description="Append a per-token cost comparison to a report.")
+    ap.add_argument("--usage", default="eval/out/usage.json")
+    ap.add_argument("--kpi", default=".github/workflows/lifecycle/config/kpi.yml")
+    ap.add_argument("--prices", default="",
+                    help="optional JSON: {model: {input_per_1k, output_per_1k}}")
+    ap.add_argument("--region", default="swedencentral")
     ap.add_argument("--append", required=True)
-    ap.add_argument("--days", type=int, default=7)
     a = ap.parse_args()
 
-    result = az_cost(a.subscription, a.days)
-    lines = ["", f"## Cost per token / spend (last {a.days} days)", ""]
-    if not result:
-        lines.append("_Cost Management data unavailable (insufficient permissions or no cost yet). "
-                     "Grant `Cost Management Reader` on the subscription to enable this section._")
+    try:
+        usage = json.loads(Path(a.usage).read_text(encoding="utf-8"))
+        cur_u, cand_u = usage["current"], usage["candidate"]
+    except Exception as exc:  # noqa: BLE001
+        print(f"[cost] usage file unreadable ({exc}); nothing to append")
+        return 0
+
+    overrides = _load_prices_from_kpi(a.kpi)
+    if a.prices:
+        try:
+            overrides = {**overrides, **json.loads(Path(a.prices).read_text(encoding="utf-8"))}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[cost] price override file unreadable: {exc}")
+
+    cur_p = _prices_for(cur_u["model"], overrides, a.region)
+    cand_p = _prices_for(cand_u["model"], overrides, a.region)
+
+    lines = [
+        "", "## Cost per request (token-based)", "",
+        f"Measured over {cur_u.get('calls', 0)} evaluation calls per model.", "",
+        f"| | Current `{cur_u['model']}` | Candidate `{cand_u['model']}` | Δ |",
+        "|---|---|---|---|",
+        f"| avg input tokens / request | {cur_u['avg_input_tokens']:.0f} | "
+        f"{cand_u['avg_input_tokens']:.0f} | "
+        f"{_pct(cur_u['avg_input_tokens'], cand_u['avg_input_tokens'])} |",
+        f"| avg output tokens / request | {cur_u['avg_output_tokens']:.0f} | "
+        f"{cand_u['avg_output_tokens']:.0f} | "
+        f"{_pct(cur_u['avg_output_tokens'], cand_u['avg_output_tokens'])} |",
+    ]
+
+    cur_c, cand_c = _cost(cur_u, cur_p), _cost(cand_u, cand_p)
+    if cur_c is not None and cand_c is not None:
+        lines += [
+            f"| USD / 1K input tokens | {cur_p.get('input_per_1k', 0):.5f} | "
+            f"{cand_p.get('input_per_1k', 0):.5f} | "
+            f"{_pct(cur_p.get('input_per_1k', 0), cand_p.get('input_per_1k', 0))} |",
+            f"| USD / 1K output tokens | {cur_p.get('output_per_1k', 0):.5f} | "
+            f"{cand_p.get('output_per_1k', 0):.5f} | "
+            f"{_pct(cur_p.get('output_per_1k', 0), cand_p.get('output_per_1k', 0))} |",
+            f"| **USD / request** | **{cur_c:.5f}** | **{cand_c:.5f}** | **{_pct(cur_c, cand_c)}** |",
+            f"| USD / 1000 requests | {cur_c * 1000:.2f} | {cand_c * 1000:.2f} | "
+            f"{_pct(cur_c, cand_c)} |",
+            "",
+            f"**Cost impact of the migration: {_pct(cur_c, cand_c)} per request.**",
+        ]
     else:
-        rows = sorted(rows_from(result), key=lambda r: -r[1])
-        cur = rows[0][2] if rows else ""
-        total = sum(r[1] for r in rows)
-        lines += ["| Service | Cost |", "|---------|------|"]
-        for svc, cost, _c in rows[:15]:
-            lines.append(f"| {svc} | {cost:.2f} {cur} |")
-        lines.append(f"| **Total** | **{total:.2f} {cur}** |")
-        if a.deployment:
-            lines.append(f"\n_Candidate deployment under test: `{a.deployment}`._")
+        lines += [
+            "",
+            "_Unit prices unavailable (retail price API unreachable and no `pricing:` overrides in "
+            "kpi.yml), so only token usage is reported. Add a `pricing:` block to kpi.yml with "
+            "`input_per_1k` / `output_per_1k` per model to get USD figures._",
+        ]
+
     Path(a.append).parent.mkdir(parents=True, exist_ok=True)
     with open(a.append, "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")

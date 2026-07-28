@@ -40,7 +40,7 @@ CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "12"))
 MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
 # Hard wall-clock budget: stop collecting and still emit a report rather than being killed by the
 # workflow timeout with nothing to show. 0 disables it.
-DEADLINE_MIN = float(os.environ.get("EVAL_DEADLINE_MINUTES", "18"))
+DEADLINE_MIN = float(os.environ.get("EVAL_DEADLINE_MINUTES", "40"))
 _STARTED = time.monotonic()
 
 
@@ -201,7 +201,14 @@ def collect(golden, model, endpoint, rows, cmd, out_path):
 
 # --------------------------------------------------------------------------- Stage B: evaluate
 def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: str):
-    """Run azure-ai-evaluation evaluate(data=...) with the GPT-5.x judge. Returns {metric: mean} or None."""
+    """Run azure-ai-evaluation evaluate(data=...) with the GPT-5.x judge. Returns {metric: mean} or None.
+
+    NOTE: this fans out to len(rows) x len(evaluators) judge calls (e.g. 120 x 4 = 480 PER MODEL), so
+    it MUST be parallelised and time-boxed, otherwise it alone overruns the workflow timeout.
+    """
+    if _out_of_time():
+        print("[eval] time budget exhausted before Foundry evaluation; using LLM-judge fallback")
+        return None
     try:
         from azure.ai.evaluation import (
             CoherenceEvaluator, FluencyEvaluator, GroundednessEvaluator, RelevanceEvaluator, evaluate,
@@ -209,6 +216,10 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
     except Exception as exc:  # noqa: BLE001
         print(f"[eval] azure-ai-evaluation unavailable ({exc}); falling back to LLM-judge")
         return None
+    # promptflow (the batch engine behind evaluate()) defaults to a low worker count -> serial-ish runs
+    os.environ.setdefault("PF_WORKER_COUNT", str(CONCURRENCY))
+    os.environ.setdefault("PF_EVALS_BATCH_USE_ASYNC", "true")
+    os.environ.setdefault("PF_DISABLE_TRACING", "true")
     model_config = {"azure_endpoint": judge_endpoint.rstrip("/"),
                     "azure_deployment": judge_deployment, "api_version": "2024-12-01-preview"}
     evaluators = {
@@ -221,7 +232,12 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
     project = os.environ.get("AZURE_AI_PROJECT") or None  # optional cloud upload to a Foundry project
     if project:
         kwargs["azure_ai_project"] = project
-    result = evaluate(**kwargs)
+    print(f"[eval] Foundry evaluation on {results_jsonl} (workers={os.environ['PF_WORKER_COUNT']})")
+    try:
+        result = evaluate(**kwargs)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[eval] Foundry evaluation failed ({exc}); falling back to LLM-judge")
+        return None
     metrics = result.get("metrics", {}) if isinstance(result, dict) else {}
     out = {}
     for m in FOUNDRY_METRICS:

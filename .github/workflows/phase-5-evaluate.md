@@ -12,7 +12,7 @@ permissions:
   contents: read             # the eval report is committed via safe-outputs (create-pull-request)
   id-token: write
   copilot-requests: write
-timeout-minutes: 30          # headroom over the 20-min default (eval SDK is heavy); deps are pre-installed below so the agent doesn't burn turns on pip
+timeout-minutes: 55          # a 120-case set = ~240 model calls + ~960 Foundry judge calls; deps are pre-installed and calls are parallelised, but the full pass still needs headroom
 engine:
   id: copilot
   model: any
@@ -48,7 +48,7 @@ steps:
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
       echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
       echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '12' }}" >> "$GITHUB_ENV"
-      echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '18' }}" >> "$GITHUB_ENV"
+      echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '40' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
     run: |
       python -m pip install --upgrade -q 'httpx<0.28' openai azure-identity pyyaml
@@ -169,9 +169,11 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
   # The harness parallelises model + judge calls (--concurrency, default 12 — sized for a 200k TPM /
   # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
-  # EVAL_DEADLINE_MINUTES (18) and still writes a report, marking the rest as skipped. `--limit 0`
-  # means the whole golden set; set the repo variable EVAL_LIMIT to cap it. Run the harness ONCE —
-  # never restart it from scratch, and do NOT kill the shell while it is still producing output.
+  # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped. `--limit 0`
+  # means the whole golden set; set the repo variable EVAL_LIMIT to cap it (Foundry evaluation costs
+  # ~4 judge calls PER CASE PER MODEL, so 120 cases = ~960 judge calls). Run the harness ONCE —
+  # never restart it from scratch, and do NOT kill the shell while it is still producing output:
+  # a full pass legitimately takes tens of minutes.
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 

@@ -47,6 +47,8 @@ steps:
       echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
       echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '0' }}" >> "$GITHUB_ENV"
+      echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '12' }}" >> "$GITHUB_ENV"
+      echo "EVAL_DEADLINE_MINUTES=${{ vars.EVAL_DEADLINE_MINUTES || '18' }}" >> "$GITHUB_ENV"
   - name: Install eval deps on the host CPython and publish its path (the agent sandbox PATH resolves `python` to PyPy, which has no wheels for pydantic-core/cryptography and fails to build)
     run: |
       python -m pip install --upgrade -q 'httpx<0.28' openai azure-identity pyyaml
@@ -165,10 +167,11 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
   --limit "$EVAL_LIMIT" \
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
-  # The harness parallelises model + judge calls (--concurrency, default 4) and retries 429/5xx with
-  # backoff. `--limit 0` means the whole golden set; set the repo variable EVAL_LIMIT (e.g. 40) to cap
-  # it when the candidate deployment has little TPM quota, otherwise throttling retries stretch the
-  # run past the 30-min timeout. Run the harness ONCE — never restart it from scratch.
+  # The harness parallelises model + judge calls (--concurrency, default 12 — sized for a 200k TPM /
+  # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
+  # EVAL_DEADLINE_MINUTES (18) and still writes a report, marking the rest as skipped. `--limit 0`
+  # means the whole golden set; set the repo variable EVAL_LIMIT to cap it. Run the harness ONCE —
+  # never restart it from scratch, and do NOT kill the shell while it is still producing output.
   # add when the app has breaking changes:
   #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
 

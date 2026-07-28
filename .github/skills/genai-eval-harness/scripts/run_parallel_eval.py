@@ -34,8 +34,9 @@ TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
 REASONING_FAMILIES = ("gpt-5", "o1", "o3", "o4")
 FOUNDRY_METRICS = ("groundedness", "relevance", "coherence", "fluency")
 # Calls are I/O-bound; run them concurrently or a 100+ case golden set blows the workflow timeout.
-# Keep it modest: a fresh deployment has a low TPM quota and long RAG prompts throttle fast (429).
-CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "4"))
+# Size this against the CANDIDATE deployment's quota: a GlobalStandard deployment with 200k TPM /
+# 2000 RPM comfortably takes 12-16 in flight. Lower it only if you see 429s in the results JSONL.
+CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "12"))
 MAX_RETRIES = int(os.environ.get("EVAL_MAX_RETRIES", "5"))
 # Hard wall-clock budget: stop collecting and still emit a report rather than being killed by the
 # workflow timeout with nothing to show. 0 disables it.

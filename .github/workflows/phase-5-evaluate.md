@@ -144,6 +144,9 @@ python "$HARNESS" \
   --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
   --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
+  # The harness parallelises model + judge calls (default 8 in flight, --concurrency / EVAL_CONCURRENCY).
+  # A 120-case set = ~240 model calls + ~240 judge calls: run it ONCE and let it finish. If the phase
+  # is close to its 30-min timeout, re-run with `--limit 50` rather than restarting the whole harness.
   # add when the app has breaking changes:
   #   --current-cmd "python -m app.run_eval"  --candidate-cmd "python -m app_modernized.run_eval"
 

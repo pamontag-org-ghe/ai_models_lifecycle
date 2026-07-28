@@ -25,12 +25,15 @@ import os
 import statistics
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
 TOKEN_SCOPE = "https://cognitiveservices.azure.com/.default"
 REASONING_FAMILIES = ("gpt-5", "o1", "o3", "o4")
 FOUNDRY_METRICS = ("groundedness", "relevance", "coherence", "fluency")
+# Calls are I/O-bound; run them concurrently or a 100+ case golden set blows the workflow timeout.
+CONCURRENCY = int(os.environ.get("EVAL_CONCURRENCY", "8"))
 
 
 # --------------------------------------------------------------------------- auth / client
@@ -108,19 +111,22 @@ def collect_via_cmd(cmd: str, golden: str, model: str, endpoint: str, raw_out: s
 
 def collect_via_rest(model: str, endpoint: str, rows: list[dict]) -> dict[str, dict]:
     client = _client(endpoint)
-    out = {}
-    for r in rows:
+
+    def _one(r: dict) -> tuple[str, dict]:
         t0 = time.perf_counter()
         try:
             resp = client.chat.completions.create(model=model, messages=_messages(r, model))
             ans = (resp.choices[0].message.content or "").strip()
             usage = getattr(resp, "usage", None)
-            out[str(r["id"])] = {"response": ans, "latency_ms": (time.perf_counter() - t0) * 1000,
-                                 "output_tokens": getattr(usage, "completion_tokens", 0) if usage else 0}
+            return str(r["id"]), {"response": ans, "latency_ms": (time.perf_counter() - t0) * 1000,
+                                  "output_tokens": getattr(usage, "completion_tokens", 0) if usage else 0}
         except Exception as exc:  # noqa: BLE001
-            out[str(r["id"])] = {"response": "", "error": str(exc),
-                                 "latency_ms": (time.perf_counter() - t0) * 1000, "output_tokens": 0}
-    return out
+            return str(r["id"]), {"response": "", "error": str(exc),
+                                  "latency_ms": (time.perf_counter() - t0) * 1000, "output_tokens": 0}
+
+    print(f"[collect] {model}: {len(rows)} cases with concurrency={CONCURRENCY}")
+    with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+        return dict(pool.map(_one, rows))
 
 
 def collect(golden, model, endpoint, rows, cmd, out_path):
@@ -177,13 +183,10 @@ def evaluate_foundry(results_jsonl: str, judge_endpoint: str, judge_deployment: 
 
 def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment: str):
     client = _client(judge_endpoint)
-    acc = {m: [] for m in ("relevance", "coherence", "fluency")}
-    for line in Path(results_jsonl).read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if not row.get("response"):
-            continue
+    rows = [json.loads(l) for l in Path(results_jsonl).read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = [r for r in rows if r.get("response")]
+
+    def _judge(row: dict) -> dict | None:
         prompt = ("Rate the ANSWER to the QUESTION 1-5 (integers) for relevance, coherence, fluency. "
                   "Reply ONLY JSON: {\"relevance\":n,\"coherence\":n,\"fluency\":n}.\n\n"
                   f"QUESTION:\n{row['query']}\n\nANSWER:\n{row['response']}")
@@ -191,12 +194,19 @@ def evaluate_llm_judge(results_jsonl: str, judge_endpoint: str, judge_deployment
             resp = client.chat.completions.create(model=judge_deployment,
                                                   messages=[{"role": "user", "content": prompt}])
             txt = (resp.choices[0].message.content or "").strip()
-            j = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
+            return json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
+        except Exception:  # noqa: BLE001
+            return None
+
+    print(f"[judge] scoring {len(rows)} responses with concurrency={CONCURRENCY}")
+    acc = {m: [] for m in ("relevance", "coherence", "fluency")}
+    with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
+        for j in pool.map(_judge, rows):
+            if not j:
+                continue
             for m in acc:
                 if isinstance(j.get(m), (int, float)):
                     acc[m].append(float(j[m]))
-        except Exception:  # noqa: BLE001
-            pass
     return {m: (statistics.mean(v) if v else 0.0) for m, v in acc.items()}
 
 
@@ -257,6 +267,7 @@ def check_regressions(cur_q, cand_q, cand_l, kpi_path, allowed):
 
 
 def main() -> int:
+    global CONCURRENCY
     ap = argparse.ArgumentParser(description="Generic two-stage current-vs-candidate evaluation.")
     ap.add_argument("--golden", required=True)
     ap.add_argument("--current", required=True)
@@ -272,9 +283,12 @@ def main() -> int:
     ap.add_argument("--report", required=True)
     ap.add_argument("--outdir", default="eval/out")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--concurrency", type=int, default=CONCURRENCY,
+                    help="parallel in-flight calls (default 8, or EVAL_CONCURRENCY)")
     ap.add_argument("--allowed-regressions", type=int, default=0)
     a = ap.parse_args()
 
+    CONCURRENCY = max(1, a.concurrency)
     use_foundry = str(a.use_foundry).lower() in ("1", "true", "yes", "on")
     judge_ep = a.judge_endpoint or a.candidate_endpoint
     judge = a.judge or a.candidate

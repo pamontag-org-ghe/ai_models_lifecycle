@@ -130,17 +130,42 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
    fi
    ```
 4. **Ensure the substitute model is deployed** on the canary Foundry (idempotent). Use the
-   substitute deployment name you resolved in step 1 as `$SUBSTITUTE`:
+   substitute deployment name you resolved in step 1 as `$SUBSTITUTE`.
+
+   ⚠️ **Capacity matters: size the deployment so Phase 5 is not throttled.** For GlobalStandard,
+   `--sku-capacity N` means **N × 1 000 TPM**. A capacity of `1` (1 000 TPM) is far too small: the
+   Phase-5 golden set sends 100+ long RAG prompts in parallel and Azure answers **429**, which shows
+   up as empty responses and a fake quality collapse. Provision **at least 100 (=100 000 TPM)**, and
+   fall back down the ladder only if the region refuses the request:
    ```bash
    if ! az cognitiveservices account deployment show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
         --deployment-name "$SUBSTITUTE" >/dev/null 2>&1; then
+     # try 100k TPM, then 50k, then 20k, then 10k — stop at the first that succeeds
+     for CAP in 100 50 20 10; do
+       if az cognitiveservices account deployment create -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+            --deployment-name "$SUBSTITUTE" --model-name "$SUBSTITUTE" --model-version "latest" \
+            --model-format OpenAI --sku-name GlobalStandard --sku-capacity "$CAP"; then
+         echo "deployed $SUBSTITUTE with capacity $CAP (= ${CAP}000 TPM)"
+         break
+       fi
+       echo "capacity $CAP refused (quota); trying a smaller one"
+     done
+   fi
+   # If the deployment ALREADY exists but has a tiny capacity, raise it so Phase 5 can run clean:
+   CUR_CAP=$(az cognitiveservices account deployment show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
+     --deployment-name "$SUBSTITUTE" --query "sku.capacity" -o tsv)
+   if [ "$CUR_CAP" -lt 50 ]; then
      az cognitiveservices account deployment create -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
        --deployment-name "$SUBSTITUTE" --model-name "$SUBSTITUTE" --model-version "latest" \
-       --model-format OpenAI --sku-name GlobalStandard --sku-capacity 1
+       --model-format OpenAI --sku-name GlobalStandard --sku-capacity 100 || true
    fi
    CANARY_ENDPOINT=$(az cognitiveservices account show -n "$CANARY_FOUNDRY_ACCOUNT" -g "$CANARY_RG" \
      --query "properties.endpoint" -o tsv)
    ```
+   Record the capacity you obtained in the Model Memory `notes` column. If you could not get at
+   least **20 (20 000 TPM)**, say so explicitly in the notes — Phase 5 will need `--limit` or a
+   lower `--concurrency` to avoid throttling.
+
    > **Capacity tip:** a separate canary subscription provides **fresh regional quotas**, improving
    > provisioning success for the new model.
 5. **Update the Model Memory** with the substitute **deployment name + endpoint** pointers and set

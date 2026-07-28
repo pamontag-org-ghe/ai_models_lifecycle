@@ -9,8 +9,13 @@
 # floor/ceiling exists, otherwise leave them out.
 
 judge:
-  # LLM-as-a-judge deployment used by the evaluation harness (GPT-5.x family)
-  deployment_name: gpt-5.1
+  # LLM-as-a-judge deployment used by the evaluation harness.
+  # MUST be a NON-REASONING chat deployment (e.g. a *-chat model). The Azure AI Foundry built-in
+  # evaluators call the judge with classic sampling parameters (temperature / top_p / max_tokens) and
+  # expect a parseable text answer; reasoning models (gpt-5, o-series) reject those parameters or
+  # spend the budget on reasoning tokens and return empty content, so every row fails and the
+  # aggregate metrics come back empty -> the harness silently falls back to its own LLM-judge.
+  deployment_name: gpt-5.1-chat
 
 metrics:
   # quality, 1-5 scale, higher is better -> guard against DROPS vs the current model

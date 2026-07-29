@@ -61,6 +61,7 @@ network:
     - learn.microsoft.com          # Microsoft Learn model-retirement / replacement docs
     - developers.openai.com        # model comparison + pricing, for the researched-replacement path
     - prices.azure.com             # Azure retail prices, to compare cost per token
+    - ai.azure.com                 # Foundry model catalog / leaderboard, for non-OpenAI publishers
 safe-outputs:
   create-issue:
   create-pull-request:
@@ -102,9 +103,12 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
 1. **Resolve the substitute — follow the `aoai-replacement-model-selection` skill.** A flagged model
    MUST always get a replacement. Summary of the rule (the skill has the full method):
    1. **Officially declared replacement**, if it exists: the catalog's `replacementConfig`
-      (`microsoft_recommended`), else the **"Suggested replacement"** column of the Microsoft Learn
-      *model-retirement schedule*. Re-check it every run — once inside the 120-day window it appears
-      and **overrides** any earlier researched choice.
+      (`microsoft_recommended`), else the **"Replacement"** column of the Microsoft Learn
+      *model-retirement schedule*. That schedule covers **every publisher** — check both its
+      sections (*sold by Azure*: OpenAI, DeepSeek, Meta, Mistral, Cohere, xAI, Microsoft… and
+      *partners and community*: Anthropic, Fireworks, Nixtla, NTT Data, StabilityAI…). Re-check it
+      every run — once inside the 120-day window it appears and **overrides** any earlier
+      researched choice.
    2. **Otherwise research one.** Microsoft declares the official replacement only ~90-120 days
       before retirement, so for a model retiring further out a **null `replacementConfig` is normal
       and is NOT a stop condition**. Enumerate **every GA model in `model-catalog.json` for the
@@ -115,9 +119,16 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
       output price can still cost several times more) → **not materially slower** (prefer a
       non-reasoning `*-chat` variant for interactive workloads) → tie-break on the **longest
       remaining support window**, then on **same family, newest version**.
-      Compare cost/speed/capability against
+      **Search the retiring model's own publisher first** — a same-publisher successor keeps the API
+      contract, SDK and licensing; changing publisher (e.g. to Anthropic, which uses the Messages
+      API, or to a Marketplace/SaaS model the subscription may not be entitled to buy) always means
+      `refactor required = yes` and must be stated explicitly.
+      Compare cost/speed/capability against `model-catalog.json`, the Azure retail prices
+      (`https://prices.azure.com/api/retail/prices`) and, for OpenAI models,
       `https://developers.openai.com/api/docs/models/compare` and
       `https://developers.openai.com/api/docs/pricing`.
+      > 💡 When the Replacement column is empty, look at what a **sibling model of the same
+      > generation** points to (e.g. `gpt-4.1` has none, but `gpt-4o` → `gpt-5.1`).
       > ⚠️ **Enumerate the family and sort by version descending before choosing.** Picking bare
       > `gpt-5` when `gpt-5.1` / `gpt-5.2-chat` exist is a known failure: the newer minor version is
       > cheaper per unit of capability and retires later.

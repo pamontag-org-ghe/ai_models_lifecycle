@@ -25,21 +25,71 @@ evaluation, or worse, after cutover.
 
 ### 1. Officially declared replacement
 
-Use it whenever it exists. Two sources, in this order:
+Use it whenever it exists. **This works for every publisher, not just OpenAI.** Two sources, in this
+order:
 
 | Source | How to read it |
 |---|---|
-| `model-catalog.json` → `.model.replacementConfig` | `microsoft_recommended` — authoritative, region-aware |
-| [Model retirement schedule](https://learn.microsoft.com/azure/ai-foundry/openai/concepts/model-retirement-schedule) | the **"Suggested replacement"** column |
+| `model-catalog.json` → `.model.replacementConfig` | `microsoft_recommended` — authoritative, region-aware, publisher-agnostic |
+| [Model retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule) | the **"Replacement"** column |
 
-> **Why it is often empty:** Microsoft declares the official replacement only
+The schedule has **two sections**, and the model may be in either — check both:
+- **Foundry Models sold by Azure** — Azure OpenAI, Black Forest Labs, Cohere, DeepSeek, Meta,
+  Microsoft (MAI / Phi / model-router), Mistral AI, MoonshotAI, OpenAI-OSS, xAI.
+- **Foundry Models from partners and community** (Azure Marketplace / SaaS) — Anthropic, Cohere,
+  Fireworks, Meta, Microsoft, Mistral AI, Nixtla, NTT Data, StabilityAI.
+
+Declared replacements are routine outside OpenAI too, and they almost always stay **within the same
+publisher**:
+
+| Retiring | Declared replacement |
+|---|---|
+| `DeepSeek-R1` | `DeepSeek-V4-Pro` |
+| `DeepSeek-V3-0324` | `DeepSeek-V4-Flash` |
+| `grok-3` / `grok-3-mini` | `grok-4` / `grok-4-1-fast-reasoning` |
+| `claude-opus-4-1` | `claude-opus-4-8` |
+| `Cohere-rerank-v3.5` | `Cohere-rerank-v4.0-pro`, `Cohere-rerank-v4.0-fast` |
+| `tsuzumi-7b` | `tsuzumi2` |
+| `mistral-document-ai-2505` | `mistral-document-ai-2512`, `mistral-ocr-4-0` |
+| `gpt-4o` | `gpt-5.1` |
+
+> **Why the column is often empty:** Microsoft declares the official replacement only
 > **~90–120 days before** the retirement date, deliberately — *"declaring a replacement too early
 > risks directing customers to a model that is no longer the best available option by the time they
 > need to migrate"*
-> ([lifecycle policy](https://learn.microsoft.com/azure/ai-foundry/openai/concepts/model-retirements)).
-> So for a model retiring in, say, 260 days, a **null `replacementConfig` is normal**, not an error —
-> go to step 2. Re-check this source on every run: once inside the 120-day window it will appear and
-> **must override** an earlier researched choice.
+> ([lifecycle policy](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements)).
+> So for a model retiring in, say, 260 days, an empty **Replacement** / null `replacementConfig` is
+> **normal**, not an error — go to step 2. Re-check this source on every run: once inside the
+> 120-day window it will appear and **must override** an earlier researched choice.
+>
+> 💡 **Useful trick when the column is empty:** look at what a **sibling model of the same
+> generation** points to. `gpt-4.1` has no declared replacement, but `gpt-4o` → `gpt-5.1` — strong
+> evidence that `gpt-5.1` is the intended landing zone for that generation.
+
+### 1b. Publisher-specific rules (non-OpenAI)
+
+The decision rule is the same, but these differences change the risk and the effort:
+
+| Publisher | Sold by | API surface | What to watch |
+|---|---|---|---|
+| Azure OpenAI | Azure | Chat Completions / Responses | 18-month GA lifecycle, 60-day notice, auto-upgrade on Standard SKUs |
+| DeepSeek, Meta, Mistral, Cohere, xAI, MoonshotAI, Microsoft | Azure | Chat Completions (Foundry Models API) | successor usually in the same family; check the region table |
+| **Anthropic** | Marketplace (partner) | **Messages API — not Chat Completions** | most Claude models sit in **Preview**; `temperature`/`top_k` often **unsupported**, `top_p` must be ≥ 0.99 |
+| **Fireworks** | Marketplace (partner) | Chat Completions | **only 15 days' notice before retirement** — treat as always-urgent |
+| Nixtla, NTT Data, StabilityAI | Marketplace (partner) | model-specific | niche models; the successor may be the only option |
+
+Extra constraints that only apply to **partner/community** models:
+- Deployment goes through **Azure Marketplace**: the subscription needs the `Microsoft.SaaS` /
+  `MarketplaceOrdering` permissions, and CSP / student / credit-only subscriptions **cannot buy
+  them**. Verify this before promising a substitute.
+- **Country/region eligibility** is set by the provider, and differs from Azure region availability.
+- Provider lifecycles can be **shorter than Azure's 18 months** (some are 12).
+
+> **Prefer the same publisher.** A successor from the same publisher normally keeps the API contract,
+> the SDK, the licensing and the data-residency story. **Switching publisher (e.g. Mistral → OpenAI,
+> or anything → Anthropic) changes the API surface**, so it always means `refactor required = yes`
+> and a larger Phase 3. Only cross publishers when the current one has no viable successor — and say
+> so explicitly in the decision record.
 
 ### 2. Researched replacement (no official one yet)
 
@@ -47,16 +97,28 @@ Build a comparison table of every **GA** model in `model-catalog.json` for the r
 **180-day supportability window**, then apply the criteria below **in order**.
 
 Data sources for the comparison:
-- **Cost** — [OpenAI model comparison](https://developers.openai.com/api/docs/models/compare) and
-  [pricing](https://developers.openai.com/api/docs/pricing) for list prices per 1M tokens
-  (input / cached input / output); Azure retail prices via
-  `https://prices.azure.com/api/retail/prices` for the Azure-billed price.
-- **Speed & reasoning tier** — the *Speed* and *Reasoning* indicators on the same comparison page.
-- **Capability** — context window, max output tokens, modality, structured outputs, function
-  calling, streaming (same page, per model).
+- **Catalog truth (any publisher)** — `model-catalog.json` / the
+  [Models API](https://learn.microsoft.com/rest/api/aiservices/accountmanagement/models):
+  `lifecycleStatus`, `deprecation.inference`, per-SKU `deprecationDate`, context window, modality.
+  This is the only source that is guaranteed correct for **your** region and subscription.
+- **Cost** — Azure retail prices via `https://prices.azure.com/api/retail/prices` (the price you are
+  actually billed, all publishers). For OpenAI models the
+  [OpenAI comparison](https://developers.openai.com/api/docs/models/compare) and
+  [pricing](https://developers.openai.com/api/docs/pricing) pages give input / cached input / output
+  per 1M tokens; for other publishers use the model card in the
+  [Foundry model catalog](https://ai.azure.com/explore/models) or the publisher's own pricing page.
+- **Speed & reasoning tier** — the *Speed* / *Reasoning* indicators on the OpenAI comparison page,
+  the Foundry **model leaderboard**, or the publisher's model card.
+- **Capability** — context window, max output tokens, modality, structured outputs, tool calling,
+  streaming: from the catalog entry and
+  [models sold by Azure](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure)
+  / [models from partners](https://learn.microsoft.com/azure/foundry/foundry-models/concepts/models-from-partners).
 
 **Selection criteria, hard first:**
 
+0. **Same publisher first (scope).** Search the retiring model's own publisher before anyone else:
+   it preserves the API contract, SDK, licensing and data residency. Widen to other publishers only
+   if none of its models qualifies, and flag `refactor required = yes`.
 1. **Capability parity (hard).** The candidate must support every feature the application actually
    uses: context window ≥ current, structured outputs / function calling / image input if used.
    Reject anything that loses a needed capability, whatever it costs.
@@ -100,12 +162,14 @@ Whatever the path, write this into the Model Memory `notes` and the PR body — 
 not an acceptable answer:
 
 ```
-substitute: <model> <version>
-resolved from: microsoft_recommended | learn_suggested_replacement | researched
+substitute: <model> <version>   (publisher: <same|CHANGED from X to Y>)
+resolved from: microsoft_recommended | retirement_schedule_replacement | sibling_model_signal | researched
 supportability: retires <date> (<N> days out, clears the 180-day guard)
 cost: <cur $in/$out per 1M> -> <cand $in/$out per 1M>  => <±X%> per request at the app's token mix
 speed: <current tier> -> <candidate tier> (reasoning: yes/no)
-capability: context <A>->:<B>, structured outputs <y/n>, function calling <y/n>
+capability: context <A>->:<B>, structured outputs <y/n>, tool calling <y/n>
+api surface: <unchanged | Chat Completions -> Messages API | ...>
+marketplace: <n/a | SaaS purchase required, subscription eligible: yes/no>
 rejected: <model> (<one-line reason>), <model> (<reason>)
 ```
 
@@ -119,3 +183,5 @@ rejected: <model> (<one-line reason>), <model> (<reason>)
 | Ignoring speed because quality looks better | A 10× p95 regression fails the operational gate and the user experience. |
 | Choosing a reasoning model as the evaluation judge | Foundry evaluators break on it; the run silently falls back to a weaker judge. |
 | Re-using a stale researched pick after the official one appears | Inside the 120-day window the official replacement wins. Re-check every run. |
+| Assuming only OpenAI models have declared replacements | The retirement schedule lists a Replacement column for DeepSeek, xAI, Anthropic, Cohere, Mistral, NTT Data… too. |
+| Switching publisher without saying so | It changes the API surface (e.g. Anthropic uses the Messages API), forces a refactor, and may need a Marketplace purchase the subscription cannot make. |

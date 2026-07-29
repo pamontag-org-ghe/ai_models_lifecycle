@@ -74,14 +74,12 @@ safe-outputs:
   create-pull-request:
     draft: true
     labels: ["lifecycle:run-phase-6"]   # chaining: merging this PR triggers Phase 6
-    protected-files: allowed      # the chained patch carries upstream files (app_modernized/README.md, requirements.txt); don't gate on them
+    protected-files: allowed      # the chained patch carries the upstream Phase-3 app migration; don't gate on it
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
-    allowed-files:                # Phase 5 writes the evaluation report; the rest are upstream artifacts the chained patch carries forward
-      - "model-lifecycle/**"
-      - "eval/**"
-      - "*_modernized/**"
+    # No allowed-files list: the chained patch carries the Phase-3 in-place app migration, whose
+    # paths are app-specific. `.github/` stays protected by gh-aw's top-level dot-folder guard.
 tools:
   bash: [":*"]
 ---
@@ -128,12 +126,13 @@ families (gpt-5 / o-series), and it sends **no** `temperature`/`max_tokens`, so 
 > ⚠️ **Do NOT hand-write a candidate runner that copies the current model's call shape.** A
 > gpt-4.1-style call (`max_tokens`, custom `temperature`, `system` role) sent to **gpt-5** returns
 > HTTP 400 / empty content — that is exactly what produced 9/10 candidate errors and bogus ~0
-> scores in a prior run. If you must wrap app logic, use the **Phase-3 `*_modernized/`** app (it is
-> already migrated to the substitute), never a fresh gpt-4.1-shaped script.
+> scores in a prior run.
 
 Only pass `--current-cmd`/`--candidate-cmd` when the app does non-trivial orchestration (RAG,
-multi-step tool calling) that a single chat call cannot reproduce; then **current** → the original
-app's answering path and **candidate** → the `*_modernized/` app. The runner contract: read env
+multi-step tool calling) that a single chat call cannot reproduce. Phase 3 migrates the application
+**in place**, so there is a **single** codebase: run it twice, pointing it at each model through its
+configuration (`MODEL_NAME` / `MODEL_ENDPOINT`) — current model for `--current-cmd`, candidate
+deployment + canary endpoint for `--candidate-cmd`. The runner contract: read env
 `GOLDEN`/`MODEL`/`ENDPOINT`, write `{"id","response"}` JSONL to `OUT` (see the `genai-eval-harness`
 skill). Otherwise omit both and let the built-in caller handle both models.
 
@@ -191,7 +190,8 @@ REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
   # Poll that output to report where it is. If the ETA says the run cannot finish inside the phase
   # timeout, let the built-in deadline handle it (it emits a partial report) instead of killing it.
   # add when the app has breaking changes:
-  #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app_modernized.run_eval"
+  #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app.run_eval"
+  #   (same code both times — the model is selected by MODEL_NAME / MODEL_ENDPOINT in the runner env)
 
 # Cost per token — compares USD/request of current vs candidate from the token usage measured above
 # (eval/out/usage.json) and the per-1K prices in kpi.yml `pricing:` (or the public retail price API).

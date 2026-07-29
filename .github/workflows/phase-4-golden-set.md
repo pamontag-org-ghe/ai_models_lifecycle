@@ -38,14 +38,12 @@ safe-outputs:
   create-pull-request:
     draft: true
     labels: ["lifecycle:run-phase-5"]   # chaining: merging this PR triggers Phase 5
-    protected-files: allowed      # the chained patch carries upstream files (app_modernized/README.md, requirements.txt); don't gate on them
+    protected-files: allowed      # the chained patch carries the upstream Phase-3 app migration; don't gate on it
     allowed-base-branches:        # allow agent to pick the base branch at runtime (glob patterns)
       - audit
       - main
-    allowed-files:                # Phase 4 writes the golden set; the rest are upstream artifacts the chained patch carries forward
-      - "eval/**"
-      - "model-lifecycle/**"
-      - "*_modernized/**"
+    # No allowed-files list: the chained patch carries the Phase-3 in-place app migration, whose
+    # paths are app-specific. `.github/` stays protected by gh-aw's top-level dot-folder guard.
 tools:
   bash: [":*"]
 ---

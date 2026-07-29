@@ -52,44 +52,6 @@ Model Launch (GA)
 > These are "not sooner than" dates — they can be extended but not shortened.
 > 📌 **Note:** ChatGPT (consumer) and Azure Foundry (enterprise) have **independent** retirement schedules.
 
-### GPT Series
-
-| Model | GA Version | Status | Retirement (not before) | Replacement |
-|---|---|---|---|---|
-| `gpt-4o` | 2024-08-06 | Standard: **Retired** / Others: Active | Standard: 2026-03-31 ✅ / Provisioned+Global+DataZone: 2026-10-01 | `gpt-5.1` |
-| `gpt-4o-mini` | 2024-07-18 | Standard: **Retired** / Others: Active | Standard: 2026-03-31 ✅ / Provisioned+Global+DataZone: 2026-10-01 | `gpt-4.1-mini` |
-| `gpt-4.1` | 2025-04-14 | **Deprecated** (no new customers) | 2026-10-14 | `gpt-5` |
-| `gpt-4.1-mini` | 2025-04-14 | **Deprecated** (no new customers) | 2026-10-14 | `gpt-5-mini` |
-| `gpt-4.1-nano` | 2025-04-14 | **Deprecated** (no new customers) | 2026-10-14 | `gpt-5-nano` |
-| `gpt-5` | 2025-08-07 | Active | 2027-02-06 | — |
-| `gpt-5-mini` | 2025-08-07 | Active | 2027-02-06 | — |
-| `gpt-5.1` | 2025-11-13 | Active | 2027-05-15 | — |
-| `gpt-5.2` | 2025-12-11 | Active | ~2027-05-12 | — |
-| `gpt-5.3-codex` | 2026-02-24 | Active | 2027-08-25 | — |
-| `gpt-5.4` | 2026-03-05 | Active | 2027-09-05 | — |
-| `gpt-5.4-pro` | 2026-03-05 | Active | 2027-09-05 | — |
-| `gpt-5.4-mini` | 2026-03-17 | Active | 2027-09-17 | — |
-| `gpt-5.4-nano` | 2026-03-17 | Active | 2027-09-17 | — |
-
-### o-Series (Reasoning)
-
-| Model | GA Version | Retirement (not before) | Replacement |
-|---|---|---|---|
-| `o1` | 2024-12-17 | 2026-07-15 | `o3` |
-| `o1-pro` | 2025-03-19 | 2026-09-18 | `o3-pro` |
-| `o3-mini` | 2025-01-31 | 2026-08-02 | `o4-mini` |
-| `o3` | 2025-04-16 | 2026-10-16 | — |
-| `o3-pro` | 2025-06-10 | 2026-12-10 | — |
-| `o3-deep-research` | 2025-06-26 | 2026-12-26 | — |
-| `o4-mini` | 2025-04-16 | 2026-10-16 | — |
-
-### Other
-
-| Model | GA Version | Retirement (not before) | Notes |
-|---|---|---|---|
-| `model-router` | 2025-11-18 | 2027-05-20 | Auto-routes requests to optimal model |
-| `codex-mini` | 2025-05-16 | 2026-11-15 | Lightweight code generation |
-
 > Always verify against the [official retirements page](https://learn.microsoft.com/azure/ai-foundry/openai/concepts/model-retirements).
 
 ### Deployment Type Timelines
@@ -294,13 +256,19 @@ See `docs/building-golden-datasets.md` for framework-specific integration (LangC
 - Mix embeddings from different model versions in the same vector store
 - Skip the cleanup step — old deployments waste quota
 
-## Repository Resources
+## Authoritative sources
 
-> **💡 Tip:** This skill provides lifecycle planning guidance. For the latest retirement dates, model data, and migration details, always check the repo documentation — it is updated more frequently than this skill.
+> **⚠️ Never hardcode retirement dates or replacements.** They change, and a stale table silently
+> overrides the live data — that is how a migration ends up targeting the wrong model. Always read
+> them at runtime.
 
-- [`docs/retirement-timeline.md`](../../../docs/retirement-timeline.md) — detailed retirement timeline with planning matrix
-- [`docs/migration-paths.md`](../../../docs/migration-paths.md) — choosing your target model, decision trees
-- [`docs/getting-started.md`](../../../docs/getting-started.md) — migration checklist and setup
+- [Model retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule)
+  — per-model lifecycle, retirement date and **Replacement**, for every publisher.
+- [Lifecycle and support policy](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements)
+  — what each stage means, notice periods, auto-upgrade behaviour.
+- [Models API](https://learn.microsoft.com/rest/api/aiservices/accountmanagement/models)
+  — `lifecycleStatus`, `deprecation.inference`, per-SKU dates for **your** region and subscription.
+- Use the **`aoai-replacement-model-selection`** skill to turn this data into a substitute choice.
 - [`data/`](../../../data/) — 54 pre-built golden test cases for regression testing
 - [`README.md`](../../../README.md) — repo overview, guides table, FAQ
 

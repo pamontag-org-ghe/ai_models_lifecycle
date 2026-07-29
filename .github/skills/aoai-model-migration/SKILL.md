@@ -30,6 +30,12 @@ Guide developers through migrating Azure OpenAI applications from GPT-4o / GPT-4
 
 ## Migration Paths
 
+> **⚠️ These mappings are illustrative, not authoritative.** Model families move fast and this table
+> ages badly. The substitute is chosen by the **`aoai-replacement-model-selection`** skill from the
+> live [retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule)
+> and the regional catalog. Use the table below only to understand the *shape* of a migration
+> (what changes in the API), never to decide *which* model to target.
+
 ### GPT Series
 
 | Source Model | Target Model | Type | Best For |

@@ -52,18 +52,19 @@ Model Launch (GA)
 > These are "not sooner than" dates — they can be extended but not shortened.
 > 📌 **Note:** ChatGPT (consumer) and Azure Foundry (enterprise) have **independent** retirement schedules.
 
-> Always verify against the [official retirements page](https://learn.microsoft.com/azure/ai-foundry/openai/concepts/model-retirements).
+> Always verify against the [official retirements page](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirements).
 
 ### Deployment Type Timelines
 
-| Deployment Type | GPT-4o (05-13, 08-06) | GPT-4o (11-20) | GPT-4o-mini |
-|---|---|---|---|
-| **Standard** | **Retired** 2026-03-31 ✅ | 2026-10-01 | **Retired** 2026-03-31 ✅ |
-| **Provisioned / Global / DataZone** | 2026-10-01 | 2026-10-01 | 2026-10-01 |
+Retirement dates differ **per deployment type** for the same model version: a Standard deployment can
+be retired while Provisioned / Global / DataZone are still served. Read the per-SKU `deprecationDate`
+from the [Models API](https://learn.microsoft.com/rest/api/aiservices/accountmanagement/models) or the
+[retirement schedule](https://learn.microsoft.com/azure/foundry/openai/concepts/model-retirement-schedule)
+— never from a table in this skill.
 
-> **⚠️ GPT-4.1 family deprecated (April 14, 2026):** No new customers can create GPT-4.1, GPT-4.1-mini, or GPT-4.1-nano deployments. Existing deployments continue until retirement on 2026-10-14. Plan migration to GPT-5 family — or better yet, use the **tier-down strategy**: target GPT-5.4-mini (replaces 4.1) and GPT-5.4-nano (replaces 4.1-mini) for better quality at lower cost. See `docs/migration-paths.md` for details.
-
-> **📋 Pre-upgrade checklist:** See `docs/migration-paths.md` for a detailed GPT-4o → GPT-5.1 verification checklist covering client type, parameter names, role changes, and reasoning effort configuration.
+> **📋 Pre-upgrade checklist:** resolve the target model with the
+> **`aoai-replacement-model-selection`** skill, then use **`aoai-model-migration`** for the API delta
+> (client type, parameter names, role changes, reasoning-effort configuration).
 
 ## Key Terminology
 
@@ -218,7 +219,7 @@ For domain-specific quality checks: `from src.evaluate.custom import create_judg
 
 Enable `"store": true` on production API calls to capture data for ongoing quality monitoring. The stored data serves double duty: building golden datasets for the next migration AND monitoring current model quality.
 
-See `docs/building-golden-datasets.md` for framework-specific integration (LangChain, Semantic Kernel, LlamaIndex, Spring AI).
+See the **`aoai-migration-evaluation`** skill for framework-specific integration (LangChain, Semantic Kernel, LlamaIndex, Spring AI).
 
 ## Special Considerations
 
@@ -269,8 +270,6 @@ See `docs/building-golden-datasets.md` for framework-specific integration (LangC
 - [Models API](https://learn.microsoft.com/rest/api/aiservices/accountmanagement/models)
   — `lifecycleStatus`, `deprecation.inference`, per-SKU dates for **your** region and subscription.
 - Use the **`aoai-replacement-model-selection`** skill to turn this data into a substitute choice.
-- [`data/`](../../../data/) — 54 pre-built golden test cases for regression testing
-- [`README.md`](../../../README.md) — repo overview, guides table, FAQ
 
 ## References
 

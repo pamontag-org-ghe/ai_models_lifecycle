@@ -248,27 +248,18 @@ except RuntimeError as e:
     print(f"Migration issue: {e}")
 ```
 
-## Repository Resources
+## Related resources
 
-This repo provides reusable modules under `src/`:
-
-- `src/config.py` — Model family helpers (`is_v1()`, `is_reasoning()`, `is_o_series()`, `uses_developer_role()`), environment config
-- `src/clients.py` — Client factory (`create_client()`), parameter-adapting `call_model()` with automatic role adaptation
-- `src/evaluate/` — Full evaluation framework for comparing models (see `aoai-migration-evaluation` skill)
-
-**Deep-dive documentation** (always check these for the latest dates and guidance):
-
-- [`docs/retirement-timeline.md`](../../../docs/retirement-timeline.md) — authoritative retirement dates and planning matrix
-- [`docs/migration-paths.md`](../../../docs/migration-paths.md) — detailed migration paths with decision trees
-- [`docs/api-changes-by-model.md`](../../../docs/api-changes-by-model.md) — comprehensive API changes reference
-- [`docs/evaluation-guide.md`](../../../docs/evaluation-guide.md) — evaluation methodology and setup
-- [`samples/rag_pipeline/`](../../../samples/rag_pipeline/) — working end-to-end migration example
-
-> **💡 Tip:** This skill provides quick guidance for common migration tasks. For the latest model dates, detailed walkthroughs, and working code samples, always check the repo documentation above — it is updated more frequently than this skill.
+- **`aoai-replacement-model-selection`** — decides *which* model to target (this skill covers *how*
+  to move to it).
+- **`aoai-model-lifecycle`** — retirement dates and lifecycle policy, read from live sources.
+- **`aoai-migration-evaluation`** / **`genai-eval-harness`** — validating the migrated code.
+- [`README.md`](../../../README.md) — pipeline overview and setup.
 
 ## Steps for a Migration
 
-1. **Identify your target model** using the migration paths table above — consider the tier-down strategy (GPT-5.4-mini/nano) for best cost-quality tradeoff.
+1. **Identify your target model** with the `aoai-replacement-model-selection` skill — never from the
+   illustrative table above.
 2. **Update client initialization** — switch from `AzureOpenAI` to `OpenAI` for v1 models.
 3. **Adapt parameters** — replace `max_tokens` with `max_completion_tokens`, remove `temperature`/`top_p` for reasoning models.
 4. **Update system message role** — use `"developer"` for GPT-5.x and o-series models.

@@ -45,9 +45,11 @@ Run standardized evaluations to compare a current Azure OpenAI model against a c
 
 ## Pre-Built Evaluation Scenarios
 
-This repo provides four ready-to-run scenarios under `src/evaluate/scenarios/`:
+> The modules below are a **reference layout**, not files in this repo. Here the runnable harness is
+> `run_parallel_eval.py` in the **`genai-eval-harness`** skill; use this table to decide *which
+> metrics* a scenario needs.
 
-| Scenario | Module | Metrics | Test Cases |
+| Scenario | Reference module | Metrics | Test Cases |
 |---|---|---|---|
 | **RAG** | `src/evaluate/scenarios/rag.py` | Groundedness, Relevance, Coherence | 8 examples (policies, technical docs, legal, financial) |
 | **Tool Calling** | `src/evaluate/scenarios/tool_calling.py` | Tool Accuracy, Parameter Accuracy, Relevance | 8 examples (weather, calendar, email, search, stock) |
@@ -160,7 +162,8 @@ v2 (cloud):  eval_obj = client.evals.create(...)                            # St
 
 ## Approach 1: Built-in LLM-as-Judge (Quick, No Extra Dependencies)
 
-Uses `MigrationEvaluator` from `src/evaluate/core.py`. Calls both models, scores outputs with an LLM judge, and generates a comparison report.
+Uses a `MigrationEvaluator`-style driver (in this repo: `run_parallel_eval.py` from the
+**`genai-eval-harness`** skill). Calls both models, scores outputs with an LLM judge, and generates a comparison report.
 
 ```python
 from src.evaluate.core import MigrationEvaluator, TestCase
@@ -537,7 +540,7 @@ def check_json(response: str, **kwargs) -> dict:
         return {"score": 0.0, "reason": "Invalid JSON"}
 ```
 
-See `docs/evaluation-guide.md` for the full guide including Prompty-based evaluators.
+See the [Foundry evaluation documentation](https://learn.microsoft.com/azure/foundry/concepts/observability) for the full guide including Prompty-based evaluators.
 
 ---
 
@@ -821,11 +824,11 @@ from src.pii import redact_jsonl_file
 redact_jsonl_file("data/my_export.jsonl", "data/my_export_clean.jsonl")
 ```
 
-Supports selective category redaction and 70+ languages. See `docs/building-golden-datasets.md`.
+Supports selective category redaction and 70+ languages.
 
 ## Custom Prompty Files
 
-System prompts are stored in Prompty format (`.prompty` files) under `src/evaluate/prompts/`:
+System prompts can be stored in Prompty format (`.prompty` files); a typical layout is:
 
 ```python
 from src.evaluate.prompts import load_prompty, list_prompty
@@ -862,17 +865,14 @@ print(prompty["system_prompt"])
 - Use `EvaluatorConfiguration` / `EvaluatorIds` (v1 cloud wrapper) when targeting the v2 OpenAI Evals API
 - Skip continuous evaluation setup — one-off evals increase migration costs for every model generation
 
-## Repository Resources
+## Related resources
 
-> **💡 Tip:** This skill provides evaluation guidance. For the latest model dates and migration paths, always check the repo documentation — it is updated more frequently than this skill.
-
-- [`docs/evaluation-guide.md`](../../../docs/evaluation-guide.md) — detailed evaluation methodology
-- [`docs/cloud-evaluation-guide.md`](../../../docs/cloud-evaluation-guide.md) — Azure AI Foundry cloud evaluation deep dive
-- [`docs/retirement-timeline.md`](../../../docs/retirement-timeline.md) — current retirement dates and planning matrix
-- [`docs/migration-paths.md`](../../../docs/migration-paths.md) — choosing target models (tier-down strategy)
-- [`samples/rag_pipeline/`](../../../samples/rag_pipeline/) — working end-to-end RAG migration with evaluation
-- [`data/`](../../../data/) — 54 pre-built golden test cases (RAG, classification, tool calling, translation, summarization, agent, multi-turn)
-- [`README.md`](../../../README.md) — repo overview and FAQ
+- The **`genai-eval-harness`** skill ships the runnable scripts (`run_parallel_eval.py`,
+  `cost_report.py`) used by the pipeline.
+- [`README.md`](../../../README.md) — pipeline overview and setup.
+- [Built-in evaluators](https://learn.microsoft.com/azure/foundry/concepts/built-in-evaluators)
+  and [agent evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/agent-evaluators)
+  — authoritative reference for the Foundry evaluator set.
 
 ## References
 

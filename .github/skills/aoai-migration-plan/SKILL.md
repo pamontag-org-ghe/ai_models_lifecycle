@@ -333,16 +333,12 @@ When drafting the final plan for a user:
 - Publish pricing or benchmark claims without fresh authoritative sources
 - Use real customer names or identifiable production details in the plan
 
-## Repository Resources
+## Related resources
 
-> **💡 Tip:** This skill provides rollout planning guidance. For the latest model dates, migration paths, and evaluation details, always check the repo documentation — it is updated more frequently than this skill.
-
-- [`docs/retirement-timeline.md`](../../../docs/retirement-timeline.md) — retirement dates and urgency planning
-- [`docs/migration-paths.md`](../../../docs/migration-paths.md) — target model decision guidance
-- [`docs/evaluation-guide.md`](../../../docs/evaluation-guide.md) — evaluation methodology and metrics
-- [`docs/llm-upgrade-lifecycle-best-practices.md`](../../../docs/llm-upgrade-lifecycle-best-practices.md) — rollout and governance best practices
-- [`docs/getting-started.md`](../../../docs/getting-started.md) — setup and migration checklist
-- [`README.md`](../../../README.md) — repo overview and related guides
+- **`aoai-model-lifecycle`** — retirement dates and lifecycle policy (live sources, never hardcoded).
+- **`aoai-replacement-model-selection`** — how the target model is chosen.
+- **`aoai-migration-evaluation`** — evaluation methodology and metrics.
+- [`README.md`](../../../README.md) — pipeline overview and setup.
 
 ## References
 

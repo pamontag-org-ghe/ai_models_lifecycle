@@ -61,8 +61,8 @@ network:
     - login.microsoftonline.com
     - login.microsoft.com
     - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
-    - msfoundryswctl.cognitiveservices.azure.com   # current + canary Foundry data-plane
+    - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
+    - "*.cognitiveservices.azure.com"   # current + canary Foundry data-plane
     - "169.254.169.254"   # IMDS — DefaultAzureCredential probes it before falling back to the az CLI
     - aka.ms              # Azure SDK / azure-ai-evaluation redirect links
     - azurecliextensionsync.blob.core.windows.net   # az CLI extension index (cost queries use `az rest`, but az probes this)

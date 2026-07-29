@@ -56,7 +56,8 @@ network:
     - login.microsoftonline.com
     - login.microsoft.com
     - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
+    - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
+    - "*.cognitiveservices.azure.com"   # canary account provisioned at runtime; its name is unknown at compile time
     - learn.microsoft.com          # Microsoft Learn model-retirement / replacement docs
 safe-outputs:
   create-issue:

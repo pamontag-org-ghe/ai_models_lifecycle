@@ -37,7 +37,7 @@ network:
     - login.microsoftonline.com
     - login.microsoft.com
     - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
+    - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
 safe-outputs:
   create-issue:
   create-pull-request:

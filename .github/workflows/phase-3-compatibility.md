@@ -41,8 +41,8 @@ network:
     - login.microsoftonline.com
     - login.microsoft.com
     - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
-    - msfoundryswctl.cognitiveservices.azure.com   # canary model data-plane endpoint
+    - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
+    - "*.cognitiveservices.azure.com"   # canary model data-plane endpoint
     - learn.microsoft.com
     - "169.254.169.254"   # Azure IMDS (DefaultAzureCredential managed-identity probe)
     - python        # PyPI (restore deps to run tests)

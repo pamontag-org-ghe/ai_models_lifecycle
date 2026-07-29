@@ -37,8 +37,8 @@ network:
     - login.microsoftonline.com
     - login.microsoft.com
     - management.azure.com
-    - msfoundryswctl.services.ai.azure.com
-    - msfoundryswctl.cognitiveservices.azure.com   # Foundry data-plane (smoke eval)
+    - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
+    - "*.cognitiveservices.azure.com"   # Foundry data-plane (smoke eval)
     - "169.254.169.254"   # IMDS — DefaultAzureCredential probes it before falling back to the az CLI
     - aka.ms              # Azure SDK redirect links
     - azurecliextensionsync.blob.core.windows.net   # az CLI extension index

@@ -1,0 +1,18 @@
+{
+  "current": {
+    "model": "gpt-4.1-gs",
+    "avg_input_tokens": 851.025,
+    "avg_output_tokens": 245.225,
+    "total_input_tokens": 34041,
+    "total_output_tokens": 9809,
+    "calls": 40
+  },
+  "candidate": {
+    "model": "gpt-5",
+    "avg_input_tokens": 850.025,
+    "avg_output_tokens": 6009.675,
+    "total_input_tokens": 34001,
+    "total_output_tokens": 240387,
+    "calls": 40
+  }
+}

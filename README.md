@@ -97,9 +97,8 @@ explaining why (fail-safe by design).
 ### Phase hand-off & flow (how phases connect)
 
 **The Model Memory (`model-lifecycle/memory/ai-models.md`) is the single durable hand-off between
-phases.** Every phase reads it from `main` and writes its updates back as a pull request. There is
-**no** cross-run `models_flagged.json` / `target.json` / `canary.json` dependency — those are, at
-most, per-run log artifacts. Each phase recomputes what it needs from the memory tables:
+phases.** Every phase reads it from `main` and writes its updates back as a pull request. No side
+file is carried between runs. Each phase recomputes what it needs from the memory tables:
 `## Models in use` (current), `## Replacements / migration targets` (substitute + canary pointers),
 `## Detection log` (audit trail).
 
@@ -117,9 +116,9 @@ which PR to merge and which phase to dispatch next.
 
 **Answers to the common questions:**
 
-- **Where does `models_flagged.json` come from?** It is **not** a committed cross-run file. Phase 2
-  recomputes the flagged set directly from the merged Model Memory (rows whose retirement date is
-  < 120 days). Nothing extra needs to be committed.
+- **How does Phase 2 know which models are flagged?** It recomputes the flagged set directly from
+  the merged Model Memory (rows whose retirement date falls inside the configured window). Nothing
+  extra needs to be committed.
 - **Do I merge the Phase 1 PR before running Phase 2?** **Yes.** Merge the Phase 1 Model-Memory PR
   into `main`, then dispatch Phase 2 **on `main`**. Don't run Phase 2 on the PR branch, and don't
   auto-trigger it on merge — manual dispatch keeps a human at each gate.

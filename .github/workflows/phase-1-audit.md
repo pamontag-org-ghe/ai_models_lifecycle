@@ -97,8 +97,7 @@ The agent then **writes/updates** `model-lifecycle/memory/ai-models.md` per the
 `model-memory` skill (append new, update versions, never touch `pinned` rows; open an issue on
 conflict). Models within the retirement window are simply the rows whose **retirement date** is
 within `retirement-window-days.txt` days of `today-utc.txt` — the memory table itself carries that,
-so **no cross-run `models_flagged.json`
-file is needed**. (A run-local `models_flagged.json` summary may be written for the logs only.)
+so no side file is produced or consumed.
 
 > **Persistence — how to open the PR (follow these steps EXACTLY):**
 > 1. Edit `model-lifecycle/memory/ai-models.md` in the workspace.

@@ -59,6 +59,8 @@ network:
     - "*.services.ai.azure.com"   # Foundry control/data plane, any account (gh-aw rejects ${{ }} in network.allowed)
     - "*.cognitiveservices.azure.com"   # canary account provisioned at runtime; its name is unknown at compile time
     - learn.microsoft.com          # Microsoft Learn model-retirement / replacement docs
+    - developers.openai.com        # model comparison + pricing, for the researched-replacement path
+    - prices.azure.com             # Azure retail prices, to compare cost per token
 safe-outputs:
   create-issue:
   create-pull-request:
@@ -81,7 +83,8 @@ tools:
 Model Memory, and provision a **canary** deployment of the replacement.
 
 ## Inputs (the Model Memory is the single durable hand-off between phases)
-> Use the **`aoai-model-lifecycle`** skill for retirement/lifecycle reasoning and the
+> Use the **`aoai-model-lifecycle`** skill for retirement/lifecycle reasoning, the
+> **`aoai-replacement-model-selection`** skill to **choose the substitute**, and the
 > **`aoai-model-migration`** skill to judge the **code-level API delta** between the current and
 > substitute model. Follow the **`model-memory`** skill for the memory-file format.
 > **Today's date (UTC)** is in `today-utc.txt` and the **retirement window in days** in
@@ -89,32 +92,45 @@ Model Memory, and provision a **canary** deployment of the replacement.
 > **never assume the current date or the window from your own knowledge.**
 - `model-lifecycle/memory/ai-models.md` — the Model Memory, read from the **merged `main`**.
   **Recompute the flagged set from it**: the `## Models in use` rows whose **retirement date** is
-  within `retirement-window-days.txt` days of `today-utc.txt`. There is no cross-run
-  `models_flagged.json` dependency — the memory is the source of truth.
+  within `retirement-window-days.txt` days of `today-utc.txt`. The memory is the single source of
+  truth; nothing is carried between runs in a side file.
 - `model-catalog.json` — available Azure models in the region (fetched by the setup step of this run).
 
 ## What the agent does
 For **each model whose retirement date is within `retirement-window-days.txt` days of `today-utc.txt`** (from the `## Models in use` table of the Model Memory):
 
-1. **Resolve the substitute — a flagged model MUST always get a replacement.** Work through this
-   ordered fallback chain and stop at the first that yields a **GA model that exists in
-   `model-catalog.json` for the region** (so it can actually be deployed):
-   1. The catalog's `replacementConfig` for the retiring model (`microsoft_recommended`).
-   2. The **"Suggested replacement"** column of the Microsoft Learn *model-retirement schedule*
-      (`https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/model-retirement-schedule`
-      and `.../concepts/model-retirements`).
-   3. The newest GA model in the **same family** present in `model-catalog.json` (`latest`).
-   4. **Your own knowledge** — if none of the above resolves, pick the closest GA model in the
-      catalog by **capability and cost** (context window, modality, reasoning tier, price band).
-      State the reasoning in the Model Memory note and in the PR body.
+1. **Resolve the substitute — follow the `aoai-replacement-model-selection` skill.** A flagged model
+   MUST always get a replacement. Summary of the rule (the skill has the full method):
+   1. **Officially declared replacement**, if it exists: the catalog's `replacementConfig`
+      (`microsoft_recommended`), else the **"Suggested replacement"** column of the Microsoft Learn
+      *model-retirement schedule*. Re-check it every run — once inside the 120-day window it appears
+      and **overrides** any earlier researched choice.
+   2. **Otherwise research one.** Microsoft declares the official replacement only ~90-120 days
+      before retirement, so for a model retiring further out a **null `replacementConfig` is normal
+      and is NOT a stop condition**. Enumerate **every GA model in `model-catalog.json` for the
+      region** that clears the 180-day guard, then pick with these criteria in order:
+      **capability parity** (context window, structured outputs, function calling, modality the app
+      actually uses) → **cost per request not higher** than the current model, computed on the app's
+      token mix (remember: a reasoning model bills its reasoning tokens as **output**, so a lower
+      output price can still cost several times more) → **not materially slower** (prefer a
+      non-reasoning `*-chat` variant for interactive workloads) → tie-break on the **longest
+      remaining support window**, then on **same family, newest version**.
+      Compare cost/speed/capability against
+      `https://developers.openai.com/api/docs/models/compare` and
+      `https://developers.openai.com/api/docs/pricing`.
+      > ⚠️ **Enumerate the family and sort by version descending before choosing.** Picking bare
+      > `gpt-5` when `gpt-5.1` / `gpt-5.2-chat` exist is a known failure: the newer minor version is
+      > cheaper per unit of capability and retires later.
    > **Supportability guard (mandatory):** the chosen substitute **must have its own retirement
    > date at least 180 days in the future** (or no announced retirement). Reject any candidate
-   > whose retirement is < 180 days away — replacing a retiring model with another short-lived one
-   > is pointless — and move to the next option in the chain. Read each candidate's retirement from
-   > `model-catalog.json` (`.model.deprecation.inference`) and/or the Microsoft Learn schedule.
-   > A **missing / null `replacementConfig` is NOT a stop condition.** If the model is within the
-   > retirement window you **must** carry a substitute forward — only fall to Gate 2 if the region
-   > catalog contains **no deployable GA model at all** that also clears the 180-day window.
+   > whose retirement is < 180 days away and move on. Read it from `model-catalog.json`
+   > (`.model.deprecation.inference`) and/or the Microsoft Learn schedule.
+   > Only fall to Gate 2 if the region catalog contains **no deployable GA model at all** that also
+   > clears the 180-day window.
+
+   **Record the decision, not just the name.** Put the skill's decision record (resolved-from, cost
+   delta, speed delta, capability delta, rejected candidates with reasons) in the Model Memory
+   `notes` and in the PR body.
 2. **Record the substitute + refactor decision in the Model Memory.** First, using the
    **`aoai-model-migration`** skill, run a **code analysis** to decide whether the app needs a
    refactor to move to the substitute: compare the current call sites (`## Models in use` →
@@ -194,8 +210,8 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
      - `refactor required == no`  → `labels: ["lifecycle:run-phase-4"]` (merging **skips Phase 3**
        and goes straight to **Phase 4**).
 - The **durable hand-off to Phase 3 is the memory `## Replacements / migration targets` table**
-  (substitute model + version + canary deployment + canary endpoint). Any `target.json` /
-  `canary.json` you write are per-run conveniences only, not a cross-run dependency.
+  (substitute model + version + canary deployment + canary endpoint). Any scratch file you write
+  during a run is a per-run convenience only, never a cross-run dependency.
 
 ## Gate 2 — HARD STOP (last resort only)
 - **fail (STOP)** only if a flagged model has **no deployable GA substitute of any kind** — i.e.

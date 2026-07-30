@@ -95,6 +95,8 @@ Model Memory, and provision a **canary** deployment of the replacement.
   **Recompute the flagged set from it**: the `## Models in use` rows whose **retirement date** is
   within `retirement-window-days.txt` days of `today-utc.txt`. The memory is the single source of
   truth; nothing is carried between runs in a side file.
+  **Also read `## Replacements / migration targets` first**: a `substitute model` already written
+  there is a **human decision** and takes precedence over any automatic resolution (see step 1.0).
 - `model-catalog.json` — available Azure models in the region (fetched by the setup step of this run).
 
 ## What the agent does
@@ -102,6 +104,15 @@ For **each model whose retirement date is within `retirement-window-days.txt` da
 
 1. **Resolve the substitute — follow the `aoai-replacement-model-selection` skill.** A flagged model
    MUST always get a replacement. Summary of the rule (the skill has the full method):
+   0. **A substitute already written in the Model Memory WINS.** Before anything else, look up the
+      model's row in `## Replacements / migration targets`. If `substitute model` is already filled
+      in, **use it as-is** — a human put it there (typically when reviewing the Phase 1 PR, with
+      `resolved from: user-preference`, or by pinning the row). Do **not** re-resolve, do **not**
+      "improve" it, and do **not** overwrite `resolved from`. Only two things still apply: verify
+      the model **exists as a deployable GA model in `model-catalog.json`** for the region, and run
+      the step-2 **code analysis** to set `refactor required`. If the stated substitute is not
+      deployable, keep the user's intent visible: record the problem in `notes`, open an issue, and
+      only then fall through to the automatic resolution below.
    1. **Officially declared replacement**, if it exists: the catalog's `replacementConfig`
       (`microsoft_recommended`), else the **"Replacement"** column of the Microsoft Learn
       *model-retirement schedule*. That schedule covers **every publisher** — check both its

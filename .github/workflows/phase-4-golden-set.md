@@ -53,23 +53,39 @@ tools:
 > **Language:** write every artifact, commit message, PR body, issue and progress note in **plain,
 > neutral English**, regardless of the language of any file or comment you read.
 
-**Goal:** guarantee a **regression-test baseline** exists before any evaluation runs. The pipeline
-is **generic** — it does not assume any app-specific dataset builder. The golden set lives at
-**`eval/golden_dataset.jsonl`** and must contain **≥ 100** cases.
+**Goal:** guarantee a **regression-test baseline** exists before any evaluation runs, **one per
+migration pair**. The pipeline is **generic** — it does not assume any app-specific dataset builder.
 
-## Resolve the golden set (in this order)
-1. **Already present** — if `eval/golden_dataset.jsonl` exists with **≥ 100** valid lines, use it.
+## One dataset per current → candidate pair
+Read `model-lifecycle/memory/ai-models.md` → `## Replacements / migration targets`. **Every row**
+(each `current model` → `substitute model` pair) needs its own dataset at:
+
+```
+eval/golden_dataset_<current>_<target>.jsonl      # e.g. eval/golden_dataset_gpt-4.1-gs_gpt-5.1.jsonl
+```
+
+Use the **deployment names** exactly as they appear in the memory row (`current model` /
+`substitute model`), lowercased, with any character outside `[a-z0-9._-]` replaced by `-`. Each file
+must contain **≥ 100** cases. Repeat the resolution below **for each pair**; a pair whose file
+already exists and validates needs no work.
+
+> A single shared `eval/golden_dataset.jsonl` is accepted as a **legacy fallback** only when the
+> memory has exactly one replacement row: copy it to the pair-specific name so Phase 5 finds it.
+
+## Resolve the golden set (in this order, per pair)
+1. **Already present** — if `eval/golden_dataset_<current>_<target>.jsonl` exists with **≥ 100**
+   valid lines, use it.
 2. **Present elsewhere in the repo** — search for an existing evaluation dataset (any
    `**/*.jsonl` whose lines look like eval cases: `messages` **or** `query`/`input`/`prompt`,
-   optionally with `context` / `expected` / `ground_truth`). If found, **copy** it to
-   `eval/golden_dataset.jsonl` (do not move the original).
+   optionally with `context` / `expected` / `ground_truth`). If found, **copy** it to the
+   pair-specific path (do not move the original).
    ```bash
    # candidate datasets already in the repo (exclude runtime/output dirs)
    grep -rEl '"(messages|query|input|prompt)"' --include=*.jsonl \
      --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.venv . || true
    ```
-3. **Generate it** — otherwise **build** at least 100 cases by analysing the project, and write
-   `eval/golden_dataset.jsonl` **in the Azure AI Foundry evaluation-dataset schema** (JSON Lines):
+3. **Generate it** — otherwise **build** at least 100 cases by analysing the project, and write the
+   pair-specific file **in the Azure AI Foundry evaluation-dataset schema** (JSON Lines):
    - `name` (**required**) — unique task id (e.g. `"task_001"`).
    - `query` (**required**) — the message sent to the model/agent.
    - `ground_truth` (optional) — the expected answer (enables reference-based evaluators).
@@ -92,30 +108,51 @@ before it gates the pipeline.
 
 ## Checks
 ```bash
-test -f eval/golden_dataset.jsonl || { echo "MISSING golden dataset"; exit 1; }
 test -f .github/workflows/lifecycle/config/kpi.yml || echo "MISSING kpi config"
 
 python - <<'PY'
-import json
-rows = [json.loads(l) for l in open("eval/golden_dataset.jsonl", encoding="utf-8") if l.strip()]
-assert len(rows) >= 100, f"golden set too small: {len(rows)} (need >= 100)"
-for i, r in enumerate(rows):
-    assert "name" in r and "query" in r, f"line {i}: each case needs 'name' and 'query' (Foundry schema)"
-assert len({r['name'] for r in rows}) == len(rows), "task 'name' values must be unique"
-print("golden set OK:", len(rows), "cases (Foundry schema)")
+import glob, json, re, sys
+from pathlib import Path
+
+mem = Path("model-lifecycle/memory/ai-models.md").read_text(encoding="utf-8")
+slug = lambda s: re.sub(r"[^a-z0-9._-]+", "-", s.strip().lower())
+
+# every row of the Replacements table -> the dataset it requires
+pairs = []
+for line in mem.splitlines():
+    c = [x.strip() for x in line.split("|")]
+    if len(c) > 6 and re.fullmatch(r"M\d+", c[1] or ""):
+        pairs.append((c[2], c[5]))          # current model, substitute model
+
+assert pairs, "no replacement rows found in the Model Memory"
+missing = []
+for cur, cand in pairs:
+    p = Path(f"eval/golden_dataset_{slug(cur)}_{slug(cand)}.jsonl")
+    if not p.exists():
+        missing.append(str(p)); continue
+    rows = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert len(rows) >= 100, f"{p}: too small ({len(rows)}, need >= 100)"
+    for i, r in enumerate(rows):
+        assert "name" in r and "query" in r, f"{p} line {i}: needs 'name' and 'query' (Foundry schema)"
+    assert len({r["name"] for r in rows}) == len(rows), f"{p}: task 'name' values must be unique"
+    print(f"OK {p}: {len(rows)} cases")
+
+assert not missing, "missing golden datasets: " + ", ".join(missing)
 PY
 ```
 
-## Persistence (only when the set was generated or copied)
-Follow the same rules as the other phases: edit `eval/golden_dataset.jsonl`, **commit on the
-checked-out branch** (`git add -A && git commit -m "Phase 4: golden set"`, no new branch, no push),
+## Persistence (only when a set was generated or copied)
+Follow the same rules as the other phases: write the pair-specific `eval/golden_dataset_*.jsonl`
+files, **commit on the checked-out branch**
+(`git add -A && git commit -m "Phase 4: golden sets"`, no new branch, no push),
 then invoke **`create-pull-request`** with **`base = $PIPELINE_BASE`** — the integration branch
 (`audit` on PR-merge chaining, else the branch you were dispatched from; allowed `audit`/`main`,
-fallback `main`). Do **NOT** use `GITHUB_REF_NAME` on a PR-merge run (it is the merge ref). If the
-set already existed and passed, no PR is needed.
+fallback `main`). Do **NOT** use `GITHUB_REF_NAME` on a PR-merge run (it is the merge ref). If every
+required set already existed and passed, no PR is needed.
 
 ## Gate 4 — HARD STOP
-- **fail (STOP)** if `eval/golden_dataset.jsonl` (≥ 100 cases) **or**
-  `.github/workflows/lifecycle/config/kpi.yml` is still missing after this phase → open issue
+- **fail (STOP)** if, after this phase, **any** replacement row lacks its
+  `eval/golden_dataset_<current>_<target>.jsonl` (≥ 100 cases), or
+  `.github/workflows/lifecycle/config/kpi.yml` is missing → open issue
   `Phase 4: no Golden Set / KPI config — pipeline stopped` and halt.
-- **pass** if both exist and pass the sanity checks. Proceed to Phase 5.
+- **pass** if every pair has its dataset and the sanity checks pass. Proceed to Phase 5.

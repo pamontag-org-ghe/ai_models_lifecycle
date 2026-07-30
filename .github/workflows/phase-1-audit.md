@@ -109,7 +109,14 @@ so no side file is produced or consumed.
 >    the PR fails with *"No commits were found"*.
 > 3. Invoke the **`create-pull-request` safe-output** — mandatory. Editing/committing without it
 >    reports `noop` and nothing is saved. Emit it even if the memory looks already up to date.
-> 4. For the PR **`base`**, pass the value of the `GITHUB_REF_NAME` environment variable (allowed:
+> 4. **In the PR body, invite the reviewer to state a preferred replacement.** This PR is the human
+>    gate: spell out that for **each** detected model they may add or edit a row in the
+>    `## Replacements / migration targets` table, filling `substitute model` (and optionally
+>    `substitute version`) with the model they want, and setting `resolved from: user-preference`.
+>    Say explicitly that **Phase 2 will honour that choice instead of resolving one itself**, and
+>    that leaving the table untouched lets Phase 2 pick automatically. List the detected models so
+>    the reviewer knows exactly what they can override.
+> 5. For the PR **`base`**, pass the value of the `GITHUB_REF_NAME` environment variable (allowed:
 >    `audit`, `main`; fall back to `main` if empty). Do **NOT** derive base from `git`.
 
 ## Gate 1

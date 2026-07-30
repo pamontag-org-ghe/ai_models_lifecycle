@@ -38,13 +38,21 @@ steps:
     run: echo "EVAL_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
   - name: Derive the current model BASE endpoint (strip any /openai/... path) for the harness client
     run: echo "AZURE_FOUNDRY_ENDPOINT=${MODEL_ENDPOINT%%/openai/*}" >> "$GITHUB_ENV"
-  - name: Resolve candidate deployment/endpoint + judge on the runner (the agent previously mis-parsed the Memory table and burned a whole eval run on the wrong candidate)
+  - name: Resolve every current→candidate pair and its golden dataset on the runner (the agent previously mis-parsed the Memory table and burned a whole eval run on the wrong candidate)
     run: |
       MEM=model-lifecycle/memory/ai-models.md
       KPI=.github/workflows/lifecycle/config/kpi.yml
-      ROW=$(grep -E '^\| *M[0-9]+ *\|' "$MEM" | grep -i 'canary-deployed' | head -n1)
-      echo "CANDIDATE_DEPLOYMENT=$(echo "$ROW" | awk -F'|' '{gsub(/^ +| +$/,"",$7); print $7}')" >> "$GITHUB_ENV"
-      echo "CANDIDATE_ENDPOINT=$(echo "$ROW"  | awk -F'|' '{gsub(/^ +| +$/,"",$8); print $8}')" >> "$GITHUB_ENV"
+      # one line per migration pair: current <TAB> candidate <TAB> canary endpoint <TAB> dataset
+      awk -F'|' '/^\| *M[0-9]+ *\|/ {
+        for (i=1;i<=NF;i++) gsub(/^ +| +$/,"",$i);
+        if ($10 ~ /canary-deployed|planned|validated/) {
+          cur=$3; cand=$5; dep=$7; ep=$8;
+          slug_cur=tolower(cur); slug_cand=tolower(dep);
+          gsub(/[^a-z0-9._-]+/,"-",slug_cur); gsub(/[^a-z0-9._-]+/,"-",slug_cand);
+          print cur "\t" dep "\t" ep "\teval/golden_dataset_" slug_cur "_" slug_cand ".jsonl";
+        }
+      }' "$MEM" > eval-pairs.tsv
+      echo "--- migration pairs to evaluate ---"; cat eval-pairs.tsv
       echo "JUDGE_DEPLOYMENT=$(grep -A3 '^judge:' "$KPI" | grep deployment_name | head -n1 | sed 's/.*: *//' | tr -d '\"')" >> "$GITHUB_ENV"
       echo "EVAL_LIMIT=${{ vars.EVAL_LIMIT || '40' }}" >> "$GITHUB_ENV"
       echo "EVAL_CONCURRENCY=${{ vars.EVAL_CONCURRENCY || '20' }}" >> "$GITHUB_ENV"
@@ -98,9 +106,11 @@ deltas and any regressions. The pipeline is **generic** — nothing here is app-
 
 ## Inputs (all resolved at runtime — no hard-coding)
 - **Models come from the Model Memory** (`model-lifecycle/memory/ai-models.md` →
-  `## Replacements / migration targets`): the **current** model, the **substitute/candidate**
-  deployment, and its **canary endpoint**. The current model's endpoint is `AZURE_FOUNDRY_ENDPOINT`.
-- **Golden set:** `eval/golden_dataset.jsonl` (Phase 4).
+  `## Replacements / migration targets`): **every** current → substitute/candidate pair with its
+  **canary endpoint**. A workflow step already flattened them into `eval-pairs.tsv`; the current
+  model's endpoint is `AZURE_FOUNDRY_ENDPOINT`.
+- **Golden sets:** one per pair, `eval/golden_dataset_<current>_<target>.jsonl` (Phase 4). **Every**
+  pair is evaluated — never evaluate only the first one.
 - **Thresholds & judge:** `.github/workflows/lifecycle/config/kpi.yml` (`judge.deployment_name`
   is a GPT-5.x model).
 
@@ -111,9 +121,10 @@ for Groundedness / Relevance / Coherence / Fluency. If `azure-ai-evaluation` is 
 harness falls back to a built-in LLM-as-judge so the run still produces a report.
 
 The harness works in **two stages**:
-1. **Collect** — invoke each model over the golden set and write a Foundry-shaped results JSONL per
-   model (`eval/out/current-results.jsonl`, `eval/out/candidate-results.jsonl`). **Both files must
-   be committed with the report** (see *Output & persistence*).
+1. **Collect** — invoke each model over the pair's golden set and write a Foundry-shaped results
+   JSONL per model (`eval/out/<current>-to-<candidate>/current-results.jsonl` and
+   `.../candidate-results.jsonl`). **All of these files must be committed with the reports**
+   (see *Output & persistence*).
 2. **Evaluate** — send each JSONL to Foundry `evaluate(data=...)` (or the LLM-judge fallback),
    aggregate scores, compare current vs candidate, apply the `kpi.yml` regression gate.
 
@@ -152,56 +163,61 @@ the `genai-eval-harness` skill** (no app code required).
 "$EVAL_PYTHON" -c "import openai, azure.identity, yaml; print('core deps OK')"
 "$EVAL_PYTHON" -c "import azure.ai.evaluation; print('foundry evaluators OK')" || echo 'Foundry SDK missing -> run WITHOUT --use-foundry (LLM-judge fallback)'
 
-# Endpoints/deployments are already in the environment — use them as-is; do NOT invent names and do
-# NOT re-parse the Model Memory table (a workflow step already resolved them):
-#   current DEPLOYMENT = $MODEL_NAME (e.g. gpt-4.1-gs — the DEPLOYMENT, never the model family gpt-4.1)
-#   current ENDPOINT   = $AZURE_FOUNDRY_ENDPOINT (base host, already stripped of any /openai/... path)
-#   candidate          = $CANDIDATE_DEPLOYMENT / $CANDIDATE_ENDPOINT (from the Memory Replacements row)
-#   JUDGE_DEPLOYMENT   = kpi.yml judge.deployment_name
-# Print them once to confirm they are non-empty, then run the harness EXACTLY ONCE. Re-running it
-# after a mistake costs a full evaluation pass and is the main way this phase hits its timeout.
+# Endpoints/deployments are already resolved on the runner — do NOT re-parse the Model Memory.
+#   eval-pairs.tsv  = one line per migration pair:
+#                     <current deployment> TAB <candidate deployment> TAB <canary endpoint> TAB <golden dataset>
+#   current ENDPOINT = $AZURE_FOUNDRY_ENDPOINT (base host, already stripped of any /openai/... path)
+#   JUDGE_DEPLOYMENT = kpi.yml judge.deployment_name
+# Print the file once to confirm it is non-empty, then run the harness ONCE PER PAIR. Re-running a
+# pair after a mistake costs a full evaluation pass and is the main way this phase hits its timeout.
 
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
 COST="ops/cost_report.py";           [ -f "$COST" ]    || COST=".github/skills/genai-eval-harness/scripts/cost_report.py"
 # EVAL_DATE is exported by a workflow step (do NOT use $(date ...) here — the Copilot CLI safety filter blocks nested command substitution)
-REPORT="model-lifecycle/reports/eval-$EVAL_DATE.md"
 
-"$EVAL_PYTHON" "$HARNESS" \
-  --golden eval/golden_dataset.jsonl \
-  --current   "$MODEL_NAME"           --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
-  --candidate "$CANDIDATE_DEPLOYMENT" --candidate-endpoint "$CANDIDATE_ENDPOINT" \
-  --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
-  --limit "$EVAL_LIMIT" \
-  --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
-  # The harness parallelises model + judge calls (--concurrency, default 20 — sized for a 200k TPM /
-  # 2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
-  # EVAL_DEADLINE_MINUTES (40) and still writes a report, marking the rest as skipped.
-  #
-  # EVAL_LIMIT defaults to 40 cases (not the whole golden set) ON PURPOSE: the Azure OIDC session
-  # backing `az`/DefaultAzureCredential expires during very long runs, and a previous full 120-case
-  # pass died in the Foundry stage with 'expired Azure CLI assertion' after ~40 minutes. 40 cases
-  # keeps a full pass well inside the credential lifetime. Raise the repo variable EVAL_LIMIT (0 =
-  # whole set) only if you have verified the run finishes in time.
-  #
-  # Run the harness ONCE — never restart it from scratch, and do NOT kill the shell while it is
-  # still producing output. The harness logs timestamped progress, e.g.
-  #   [10:29:19Z + 3.2m] collect[gpt-5]: 60/120 (50%) elapsed=3.1m eta=3.1m
-  #   [10:41:02Z +14.9m] STAGE 2/2 evaluate - Azure AI Foundry (~480 judge calls per model)
-  # Poll that output to report where it is. If the ETA says the run cannot finish inside the phase
-  # timeout, let the built-in deadline handle it (it emits a partial report) instead of killing it.
-  # add when the app has breaking changes:
-  #   --current-cmd "$EVAL_PYTHON -m app.run_eval"  --candidate-cmd "$EVAL_PYTHON -m app.run_eval"
-  #   (same code both times — the model is selected by MODEL_NAME / MODEL_ENDPOINT in the runner env)
+while IFS=$'\t' read -r CUR CAND CAND_EP GOLDEN; do
+  [ -f "$GOLDEN" ] || { echo "MISSING golden dataset for $CUR -> $CAND: $GOLDEN"; continue; }
+  PAIR="$CUR-to-$CAND"
+  REPORT="model-lifecycle/reports/eval-$EVAL_DATE-$PAIR.md"
+  OUTDIR="eval/out/$PAIR"
 
-# Cost per token — compares USD/request of current vs candidate from the token usage measured above
-# (eval/out/usage.json) and the per-1K prices in kpi.yml `pricing:` (or the public retail price API).
-# Do NOT report subscription-wide spend: it mixes in unrelated services and answers the wrong question.
-"$EVAL_PYTHON" "$COST" --usage eval/out/usage.json \
-  --kpi .github/workflows/lifecycle/config/kpi.yml --append "$REPORT"
+  "$EVAL_PYTHON" "$HARNESS" \
+    --golden "$GOLDEN" \
+    --current   "$CUR"  --current-endpoint   "$AZURE_FOUNDRY_ENDPOINT" \
+    --candidate "$CAND" --candidate-endpoint "$CAND_EP" \
+    --judge "$JUDGE_DEPLOYMENT" --kpi .github/workflows/lifecycle/config/kpi.yml \
+    --limit "$EVAL_LIMIT" --outdir "$OUTDIR" \
+    --use-foundry "$USE_FOUNDRY_EVALUATION" --report "$REPORT"
+
+  # Cost per token — compares USD/request of current vs candidate from the token usage measured
+  # above ($OUTDIR/usage.json) and the per-1K prices in kpi.yml `pricing:` (or the retail price API).
+  # Do NOT report subscription-wide spend: it answers the wrong question.
+  "$EVAL_PYTHON" "$COST" --usage "$OUTDIR/usage.json" \
+    --kpi .github/workflows/lifecycle/config/kpi.yml --append "$REPORT"
+done < eval-pairs.tsv
 ```
+Notes on the loop above:
+- The harness parallelises model + judge calls (`--concurrency`, default 20 — sized for a 200k TPM /
+  2000 RPM candidate deployment) and retries 429/5xx with backoff. It also stops collecting after
+  `EVAL_DEADLINE_MINUTES` (40) and still writes a report, marking the rest as skipped. That deadline
+  is **per pair**: with more than one pair, lower `EVAL_LIMIT`/`EVAL_DEADLINE_MINUTES` (repo
+  variables) so all pairs fit inside the 55-minute phase timeout.
+- `EVAL_LIMIT` defaults to 40 cases (not the whole golden set) ON PURPOSE: the Azure OIDC session
+  backing `az`/`DefaultAzureCredential` expires during very long runs, and a previous full 120-case
+  pass died in the Foundry stage with `expired Azure CLI assertion` after ~40 minutes. Raise the
+  repo variable `EVAL_LIMIT` (0 = whole set) only if you have verified the run finishes in time.
+- Run each pair **once** — never restart it from scratch, and do NOT kill the shell while it is
+  still producing output. The harness logs timestamped progress, e.g.
+  `[10:29:19Z + 3.2m] collect[gpt-5]: 60/120 (50%) elapsed=3.1m eta=3.1m`. Poll that output to
+  report where it is. If the ETA says the run cannot finish inside the phase timeout, let the
+  built-in deadline handle it (it emits a partial report) instead of killing it.
+- When the app has breaking changes, add
+  `--current-cmd "$EVAL_PYTHON -m app.run_eval" --candidate-cmd "$EVAL_PYTHON -m app.run_eval"`
+  (same code both times — the model is selected by `MODEL_NAME` / `MODEL_ENDPOINT` in the runner env).
+
 Latency / throughput are captured by the harness per call (**Azure Monitor** also records them
-live). The report merges quality, operational KPIs and cost into one Markdown artifact under
-`model-lifecycle/reports/`.
+live). Each pair gets its own Markdown artifact under `model-lifecycle/reports/` merging quality,
+operational KPIs and cost.
 
 ## Gate 5 — judged on the DELTA, not on absolute values
 The question is *"is the substitute a regression versus the model we run today?"*, so:
@@ -215,24 +231,25 @@ The question is *"is the substitute a regression versus the model we run today?"
 - absolute floors/ceilings (`min`, `max`) are opt-in in `kpi.yml` and are used only for safety
   defect rates.
 
-- **pass** if the harness's regression gate (`config/kpi.yml`, `allowed_failures: 0`) passes **and**
-  the required human approval is recorded.
-- **fail** otherwise → open an issue linking the report; halt. In the issue, state **which
-  evaluation tool produced the scores** (Azure AI Foundry evaluators or the harness LLM-as-judge
-  fallback) — the report header carries it — and quote the Δ, not just the candidate value.
+- **pass** if the harness's regression gate (`config/kpi.yml`, `allowed_failures: 0`) passes **for
+  every pair** **and** the required human approval is recorded.
+- **fail** if **any** pair fails → open an issue linking the failing report(s); halt. In the issue,
+  state **which evaluation tool produced the scores** (Azure AI Foundry evaluators or the harness
+  LLM-as-judge fallback) — the report header carries it — and quote the Δ, not just the candidate
+  value.
 
 ## Output & persistence
-Two artifacts must land in the PR:
-- the report `model-lifecycle/reports/eval-<date>.md`, and
-- **the raw response datasets `eval/out/current-results.jsonl` and `eval/out/candidate-results.jsonl`
-  — MANDATORY.** They are the evidence behind every score (they contain each case's `query`,
-  `context`, `ground_truth` and the model `response`) and make the run auditable/reproducible.
-  These two paths are explicitly un-ignored in `.gitignore`; verify with
-  `git status --short eval/out` that both are staged. If the harness wrote them elsewhere, copy them
-  to `eval/out/` before committing. Never commit `eval/out/*.raw`.
+For **each** evaluated pair two artifacts must land in the PR:
+- the report `model-lifecycle/reports/eval-<date>-<current>-to-<candidate>.md`, and
+- **the raw response datasets `eval/out/<current>-to-<candidate>/current-results.jsonl` and
+  `.../candidate-results.jsonl` — MANDATORY.** They are the evidence behind every score (they
+  contain each case's `query`, `context`, `ground_truth` and the model `response`) and make the run
+  auditable/reproducible. `eval/out/**/*.jsonl` is explicitly un-ignored in `.gitignore`; verify
+  with `git status --short eval/out` that they are staged. If the harness wrote them elsewhere, copy
+  them under `eval/out/` before committing. Never commit `eval/out/**/*.raw`.
 
 Persist EXACTLY as the other phases:
-1. Write the report under `model-lifecycle/reports/` and make sure both JSONL files exist under `eval/out/`.
+1. Write the reports under `model-lifecycle/reports/` and make sure the JSONL files exist under `eval/out/`.
 2. **Commit on the checked-out branch:** `git add -A && git commit -m "Phase 5: evaluation report"`
    — no `git checkout -b` / `git switch -c` / `git branch`, no `git push`. (The shared `.azure/`
    session is gitignored and must not be committed.)

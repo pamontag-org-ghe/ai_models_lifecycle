@@ -74,7 +74,10 @@ az apim api update --resource-group "$APIM_RG" --service-name "$APIM_NAME" \
 HARNESS="eval/run_parallel_eval.py"; [ -f "$HARNESS" ] || HARNESS=".github/skills/genai-eval-harness/scripts/run_parallel_eval.py"
 # ALWAYS use "$EVAL_PYTHON" (host CPython, deps pre-installed) — bare `python` is PyPy here and its
 # pip cannot build the SDKs. Do NOT pip-install and do NOT write your own inline harness.
-"$EVAL_PYTHON" "$HARNESS" --golden eval/golden_dataset.jsonl \
+# GOLDEN = the pair-specific set used for this migration,
+# eval/golden_dataset_<current>_<target>.jsonl (fall back to eval/golden_dataset.jsonl if that is
+# the only one present). Pick the one whose <target> is the model being cut over.
+"$EVAL_PYTHON" "$HARNESS" --golden "$GOLDEN" \
   --current "$TARGET_MODEL" --current-endpoint "$TARGET_ENDPOINT" \
   --candidate "$TARGET_MODEL" --candidate-endpoint "$TARGET_ENDPOINT" \
   --judge "$JUDGE_DEPLOYMENT" --use-foundry "$USE_FOUNDRY_EVALUATION" \
